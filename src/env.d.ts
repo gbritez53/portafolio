@@ -12,6 +12,8 @@ interface ImportMetaEnv {
   readonly WEBAUTHN_RP_ID?: string;
   readonly WEBAUTHN_RP_NAME?: string;
   readonly WEBAUTHN_ORIGINS?: string;
+  /** Id del usuario de la boveda que es el propietario de Agentes (sin definir: nadie tiene acceso). */
+  readonly AGENTS_OWNER_USER_ID?: string;
 }
 
 interface ImportMeta { readonly env: ImportMetaEnv }
@@ -20,5 +22,7 @@ declare namespace App {
   interface Locals {
     /** Usuario de la boveda resuelto por el middleware a partir de la sesion de boveda. */
     userId?: string;
+    /** Agente resuelto por el middleware a partir de su propia sesion (solo en /api/agent/*). */
+    agentId?: string;
   }
 }

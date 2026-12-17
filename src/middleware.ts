@@ -2,6 +2,7 @@ import { defineMiddleware } from "astro:middleware";
 import { hasSiteSession, SESSION_COOKIE } from "@/lib/site-session";
 import { ADMIN_BASE } from "@/lib/base-path";
 import { resolveVaultSession, VAULT_COOKIE, vaultCookieOptions } from "@/lib/server/vault-session";
+import { agentApiGuard, isAgentApiPath } from "@/lib/server/agents/guard";
 
 const ADMIN_API_PREFIX = `${ADMIN_BASE}/api/`;
 const PUBLIC_API_PATHS = new Set([`${ADMIN_BASE}/api/vault`, `${ADMIN_BASE}/api/site-session`]);
@@ -31,6 +32,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (isApi && !isSameOriginWrite(context.request, context.url.origin)) {
     return jsonError("Solicitud no permitida.", 403);
   }
+
+  // Frontera independiente para los agentes (Dot): su sesion no sirve en /admin ni la del panel aqui.
+  if (isAgentApiPath(path)) return agentApiGuard(context, next);
 
   if (!path.startsWith(ADMIN_API_PREFIX) || PUBLIC_API_PATHS.has(path)) return next();
 
