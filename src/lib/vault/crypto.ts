@@ -36,6 +36,7 @@ export const aad = {
   autonomoSettings: (userId: string) => `aut-settings:v1:${userId}`,
   autonomoDocument: (userId: string, documentId: string) => `aut-doc:v1:${userId}:${documentId}`,
   autonomoDocumentFile: (userId: string, documentId: string) => `aut-doc-file:v1:${userId}:${documentId}`,
+  autonomoDraft: (userId: string, draftId: string) => `aut-draft:v1:${userId}:${draftId}`,
 };
 
 function subtle(): SubtleCrypto {

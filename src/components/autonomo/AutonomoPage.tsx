@@ -2,6 +2,7 @@ import { Users } from "lucide-react";
 import { AutonomoView } from "@/components/autonomo/AutonomoView";
 import { headerButtonClass } from "@/components/passwords/PasswordsHeader";
 import { VaultGate } from "@/components/vault/VaultGate";
+import { useAgentSales } from "@/hooks/useAgentSales";
 import { useAutonomoDocuments } from "@/hooks/useAutonomoDocuments";
 import { useVaultAutonomo } from "@/hooks/useVaultAutonomo";
 import type { UserVaultAccess } from "@/hooks/useUserVault";
@@ -19,6 +20,7 @@ function UserVaultAutonomo({ userVault, onSwitchUser }: { userVault: UserVaultAc
   const session = userVault.active && userVault.dek ? { userId: userVault.active.id, dek: userVault.dek } : null;
   const autonomo = useVaultAutonomo(session, userVault.handleSessionError);
   const documents = useAutonomoDocuments(session, userVault.handleSessionError);
+  const agentSales = useAgentSales(session, userVault.handleSessionError);
 
   if (!session || !userVault.active) return null;
 
@@ -26,6 +28,7 @@ function UserVaultAutonomo({ userVault, onSwitchUser }: { userVault: UserVaultAc
     <AutonomoView
       autonomo={autonomo}
       documents={documents}
+      agentSales={agentSales}
       owner={userVault.active.name}
       onLock={userVault.lock}
       headerActions={
