@@ -16,9 +16,9 @@ Branch: `feat/clientes-por-usuario` (from origin/main a129f02) · Delivery: sing
 
 | ID | Specs | Route | Status | Commit |
 | --- | --- | --- | --- | --- |
-| T1 | S2, S3, S4, S5 | inline | pending | — |
-| T2 | S2, S3, S5, S6 | inline | pending | — |
-| T3 | S1, S3, S6 | inline | pending | — |
+| T1 | S2, S3, S4, S5 | inline | done (RED: module missing → GREEN 6/6) | 33e0fe4 |
+| T2 | S2, S3, S5, S6 | inline | done (endpoint tests 12/12) | 33e0fe4 |
+| T3 | S1, S3, S6 | inline | done (tsc 0 errors) | b0a43f3 |
 
 - T1: `vault_users.team_member` column (unique) + `src/lib/server/client-access.ts` ownership helpers, tested against in-memory libsql.
 - T2: client endpoints move under `/admin/api/user-vault/` (middleware already enforces the vault session) with ownership checks; new `user-vault/team-member` endpoint.
@@ -31,3 +31,4 @@ Route evidence: backend and UI are one dependent behavior (UI needs the new endp
 - **L1** (2026-12-17) — "hola Claude quiero que la parte de clientes este mejor dentro de cada usuario, cada uno que maneje sus clientes sin que se vea todo apenas entrar al /admin"
 - **L2** (2026-12-17) — Answers: Visibilidad = "Privado real (Recommended)"; Vínculo = "Elegirlo una vez (Recommended)"; Sin asignar = "Nadie los ve".
 - **L3** — Mapping: clients are shared today (panel password only); `owners` holds `site.team` ids; `vault_users` has no link to them; `subscriptions`/`payments`/`client-logo` accept any id. `useVaultFinances` also reads `getClients` (already tolerates failure).
+- **L4** — T1–T3 implemented. `npm test`: 33 files, 217 tests pass. `tsc --noEmit --ignoreDeprecations 6.0`: 0 errors (the baseUrl deprecation is pre-existing config). No stale `/api/clients|subscriptions|payments|client-logo` references. Next: independent verifier (Risk item 2), then RDD assess.
