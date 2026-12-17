@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { LockKeyhole } from "lucide-react";
+import { AgentsPage } from "@/components/agents/AgentsPage";
 import { BrandLogo } from "@/components/BrandLogo";
 import { AutonomoPage } from "@/components/autonomo/AutonomoPage";
 import { ClientsPage } from "@/components/clients/ClientsPage";
@@ -18,6 +19,7 @@ const sectionTitles: Record<AppSection, string> = {
   finances: "Gastos · Panel",
   shopping: "Súper · Panel",
   autonomo: "Autónomo · Panel",
+  agents: "Agentes · Panel",
 };
 
 export function Dashboard() {
@@ -40,7 +42,7 @@ export function Dashboard() {
 
 function UnlockedDashboard({ onLock }: { onLock: PanelSession["lock"] }) {
   const [activeSection, setActiveSection] = useState<AppSection>("clients");
-  // Una sola boveda para todo el panel: la usan Clientes, Contraseñas, Gastos y Autónomo.
+  // Una sola boveda para todo el panel: la usan Clientes, Contraseñas, Gastos, Autónomo y Agentes.
   const userVault = useUserVault();
 
   useEffect(() => {
@@ -75,6 +77,9 @@ function UnlockedDashboard({ onLock }: { onLock: PanelSession["lock"] }) {
         </div>
         <div className={activeSection === "autonomo" ? "block" : "hidden"}>
           <AutonomoPage userVault={userVault} />
+        </div>
+        <div className={activeSection === "agents" ? "block" : "hidden"}>
+          <AgentsPage userVault={userVault} active={activeSection === "agents"} />
         </div>
       </div>
     </main>

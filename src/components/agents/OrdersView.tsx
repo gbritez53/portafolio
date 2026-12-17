@@ -1,0 +1,329 @@
+import { useMemo, useState } from "react";
+import { ChevronDown, FlaskConical, Package, ReceiptText, Undo2 } from "lucide-react";
+import type { AgentsViewProps } from "@/components/agents/AgentsPage";
+import { ActivityTimeline, Badge, Details, EmptyState, ErrorState, ExternalUrl, FilterChips, InlineError, Panel, paymentTone, ProgressBar, ResourceView, smallButtonClass, smallPrimaryButtonClass, TextBlock, workTone } from "@/components/agents/ui";
+import { FinanceDialog, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from "@/components/finances/FinanceDialog";
+import { useAgentsResource, type CommandResult } from "@/hooks/useAgentsAdmin";
+import { confirmPayment, listIntegrations, listOrders, listQuotes, refundPayment, simulatePayment, type PaymentResult } from "@/lib/agents-admin-api";
+import { centsToInput, formatCents, formatDateTime, formatDay, parseEurosInput, safeExternalUrl } from "@/lib/agents-admin/format";
+import { countBy } from "@/lib/agents-admin/filters";
+import { refundableCents } from "@/lib/agents-admin/payments";
+import { ORDER_PAYMENT_STATUS_LABELS, ORDER_WORK_STATUS_LABELS, PAYMENT_PROVIDER_LABELS, SIMULATED_LABEL, type OrderPaymentStatus, type OrderWorkStatus, type OwnerOrder } from "@/types/agents";
+
+const WORK_STATUSES: OrderWorkStatus[] = ["pending", "in_progress", "ready", "delivered", "cancelled"];
+const PAYMENT_STATUSES: OrderPaymentStatus[] = ["unpaid", "paid", "refunded"];
+
+type PaymentAction = "confirm" | "refund" | "simulate";
+
+export function OrdersView({ admin, agentNames, showToast }: AgentsViewProps) {
+  const orders = useAgentsResource(admin.enabled, (signal) => listOrders({}, signal), `orders:${admin.revision}`, admin.handleError);
+  const quotes = useAgentsResource(admin.enabled, (signal) => listQuotes({}, signal), `orders-quotes:${admin.revision}`, admin.handleError);
+  // El servidor dice si los pagos simulados estan disponibles (solo fuera de produccion).
+  const integrations = useAgentsResource(admin.enabled, listIntegrations, "orders-integrations", admin.handleError);
+  const simulationAllowed = integrations.data?.some((item) => item.id === "simulated_payments" && item.status === "local_only") ?? false;
+
+  const [work, setWork] = useState<OrderWorkStatus | "all">("all");
+  const [payment, setPayment] = useState<OrderPaymentStatus | "all">("all");
+  const [action, setAction] = useState<{ order: OwnerOrder; kind: PaymentAction } | null>(null);
+  const [notice, setNotice] = useState("");
+
+  const list = orders.data ?? [];
+  const quoteNumbers = useMemo(() => Object.fromEntries((quotes.data ?? []).map((quote) => [quote.id, quote.number])), [quotes.data]);
+  const workCounts = useMemo(() => countBy(list, WORK_STATUSES, (order) => order.workStatus), [list]);
+  const paymentCounts = useMemo(() => countBy(list, PAYMENT_STATUSES, (order) => order.paymentStatus), [list]);
+  const visible = list.filter((order) => (work === "all" || order.workStatus === work) && (payment === "all" || order.paymentStatus === payment));
+
+  const submit = async (run: () => Promise<PaymentResult>, success: string): Promise<string> => {
+    const result: CommandResult<PaymentResult> = await admin.run(run);
+    if (result.ok) {
+      setAction(null);
+      setNotice("");
+      showToast(result.value.outcome === "existing" ? "Ya estaba registrado; no se ha duplicado" : success);
+      return "";
+    }
+    if (result.conflict) {
+      setAction(null);
+      setNotice(result.error);
+      return "";
+    }
+    return result.error;
+  };
+
+  return (
+    <Panel title="Pedidos" description="Entregas y cobros. El estado del cobro lo calcula el servidor con los pagos confirmados." id="agents-orders">
+      <div className="mb-4 space-y-2">
+        <FilterChips<OrderWorkStatus | "all">
+          label="Filtrar por estado del trabajo"
+          value={work}
+          onChange={setWork}
+          options={[{ id: "all", label: "Todos", count: workCounts.all }, ...WORK_STATUSES.map((id) => ({ id, label: ORDER_WORK_STATUS_LABELS[id], count: workCounts[id] }))]}
+        />
+        <FilterChips<OrderPaymentStatus | "all">
+          label="Filtrar por estado del cobro"
+          value={payment}
+          onChange={setPayment}
+          options={[{ id: "all", label: "Cualquier cobro", count: paymentCounts.all }, ...PAYMENT_STATUSES.map((id) => ({ id, label: ORDER_PAYMENT_STATUS_LABELS[id], count: paymentCounts[id] }))]}
+        />
+      </div>
+      {notice && <div className="mb-3"><ErrorState message={notice} /></div>}
+
+      <ResourceView
+        resource={orders}
+        isEmpty={(all) => all.length === 0}
+        empty={<EmptyState icon={Package} title="Todavía no hay pedidos">Se crean cuando un presupuesto queda aceptado.</EmptyState>}
+      >
+        {() => visible.length === 0
+          ? <EmptyState icon={Package} title="Ningún pedido coincide con los filtros" />
+          : (
+            <ul className="space-y-2.5">
+              {visible.map((order) => (
+                <OrderCard
+                  key={order.id}
+                  order={order}
+                  agentNames={agentNames}
+                  quoteNumber={quoteNumbers[order.quoteId]}
+                  simulationAllowed={simulationAllowed}
+                  onAction={(kind) => setAction({ order, kind })}
+                />
+              ))}
+            </ul>
+          )}
+      </ResourceView>
+
+      {action?.kind === "confirm" && (
+        <ConfirmPaymentDialog
+          order={action.order}
+          onClose={() => setAction(null)}
+          onSubmit={(input) => submit(() => confirmPayment({ orderId: action.order.id, ...input }), "Cobro registrado")}
+        />
+      )}
+      {action?.kind === "refund" && (
+        <RefundDialog
+          order={action.order}
+          onClose={() => setAction(null)}
+          onSubmit={(input) => submit(() => refundPayment({ orderId: action.order.id, ...input }), "Devolución registrada")}
+        />
+      )}
+      {action?.kind === "simulate" && (
+        <SimulateDialog
+          order={action.order}
+          onClose={() => setAction(null)}
+          onSubmit={(id) => submit(() => simulatePayment({ id, orderId: action.order.id }), "Pago simulado registrado (no cuenta como ingreso)")}
+        />
+      )}
+    </Panel>
+  );
+}
+
+function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction }: {
+  order: OwnerOrder;
+  agentNames: Record<string, string>;
+  quoteNumber: string | undefined;
+  simulationAllowed: boolean;
+  onAction: (kind: PaymentAction) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const detailId = `order-${order.id}`;
+  const closed = order.workStatus === "cancelled";
+  // Un pedido admite un solo cobro confirmado: tras una devolucion no se vuelve a cobrar desde aqui.
+  const canCharge = !closed && order.paymentStatus === "unpaid" && order.amountCents > 0;
+  const canRefund = refundableCents(order.payments) > 0;
+
+  return (
+    <li className="rounded-2xl border border-[var(--line)] bg-[var(--surface-soft)]">
+      <button type="button" aria-expanded={open} aria-controls={detailId} onClick={() => setOpen((value) => !value)} className="flex w-full flex-col gap-2 rounded-2xl p-4 text-left sm:flex-row sm:items-center sm:justify-between">
+        <span className="min-w-0">
+          <span className="block font-extrabold text-[var(--ink)]">{order.code} · {order.clientName}</span>
+          <span className="block truncate text-sm text-[var(--muted-strong)]">{order.service} · Fecha límite {formatDay(order.dueOn)}</span>
+        </span>
+        <span className="flex flex-wrap items-center gap-2">
+          <Badge tone={workTone[order.workStatus]}>{ORDER_WORK_STATUS_LABELS[order.workStatus]}</Badge>
+          <Badge tone={paymentTone[order.paymentStatus]}>{ORDER_PAYMENT_STATUS_LABELS[order.paymentStatus]}</Badge>
+          {order.paymentSimulated && <Badge tone="simulated"><FlaskConical aria-hidden="true" className="size-3.5" /> Cobro simulado</Badge>}
+          <span className="text-sm font-extrabold tabular-nums text-[var(--ink)]">{formatCents(order.amountCents)}</span>
+          <ChevronDown aria-hidden="true" className={`size-4 transition ${open ? "rotate-180" : ""}`} />
+          <span className="sr-only">{open ? "Ocultar detalle" : "Ver detalle"}</span>
+        </span>
+      </button>
+      {open && (
+        <div id={detailId} className="space-y-4 border-t border-[var(--line)] p-4">
+          <Details
+            items={[
+              ["Código de pedido", order.code],
+              ["Cliente", order.clientName],
+              ["Presupuesto asociado", quoteNumber ?? "—"],
+              ["Agente responsable", agentNames[order.agentId] ?? "—"],
+              ["Servicio contratado", order.service],
+              ["Importe", formatCents(order.amountCents)],
+              ["Estado del cobro", `${ORDER_PAYMENT_STATUS_LABELS[order.paymentStatus]}${order.paymentSimulated ? " (simulado, solo pruebas locales)" : ""}`],
+              ["Estado del trabajo", ORDER_WORK_STATUS_LABELS[order.workStatus]],
+              ["Fecha límite", formatDay(order.dueOn)],
+              ["Revisiones", `${order.revisionsUsed} de ${order.revisionsIncluded} usadas`],
+              ["Entregado", formatDateTime(order.deliveredAt)],
+            ]}
+          />
+          <div className="space-y-1">
+            <p className="text-xs font-bold text-[var(--muted-strong)]">Progreso declarado por el agente: {order.progressPercent} %</p>
+            <ProgressBar percent={order.progressPercent} label={`Progreso del pedido ${order.code}`} />
+            {order.progressNote && <p className="text-sm text-[var(--ink)]">{order.progressNote}</p>}
+          </div>
+          {order.deliveryNote && <TextBlock title="Nota de entrega" text={order.deliveryNote} />}
+
+          <div>
+            <h3 className="mb-2 text-sm font-extrabold text-[var(--ink)]">Entregables</h3>
+            {order.deliverables.length === 0 ? <p className="text-sm text-[var(--muted-strong)]">Sin entregables registrados.</p> : (
+              <ul className="space-y-1 text-sm">
+                {order.deliverables.map((deliverable) => (
+                  <li key={deliverable.id} className="break-words">
+                    <span className="font-bold">{deliverable.name}</span> · {safeExternalUrl(deliverable.reference) ? <ExternalUrl url={deliverable.reference} /> : deliverable.reference}
+                    <span className="block text-xs text-[var(--muted-strong)]">{formatDateTime(deliverable.createdAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div>
+            <h3 className="mb-2 text-sm font-extrabold text-[var(--ink)]">Cobros y devoluciones</h3>
+            {order.payments.length === 0 ? <p className="text-sm text-[var(--muted-strong)]">Sin cobros registrados.</p> : (
+              <ul className="space-y-1.5 text-sm">
+                {order.payments.map((item) => (
+                  <li key={item.id} className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold">{item.kind === "refund" ? "Devolución" : "Cobro"} {item.kind === "refund" ? "−" : ""}{formatCents(item.amountCents)}</span>
+                    <Badge tone={item.simulated ? "simulated" : "success"}>{PAYMENT_PROVIDER_LABELS[item.provider]}</Badge>
+                    {item.commissionCents > 0 && <span className="text-xs text-[var(--muted-strong)]">Comisión {formatCents(item.commissionCents)}</span>}
+                    <span className="text-xs text-[var(--muted-strong)]">{formatDateTime(item.confirmedAt ?? item.createdAt)}</span>
+                    {item.note && <span className="w-full text-xs text-[var(--muted-strong)]">«{item.note}»</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {canCharge && <button type="button" onClick={() => onAction("confirm")} className={smallPrimaryButtonClass}><ReceiptText aria-hidden="true" className="size-4" /> Registrar cobro</button>}
+            {canRefund && <button type="button" onClick={() => onAction("refund")} className={smallButtonClass}><Undo2 aria-hidden="true" className="size-4" /> Registrar devolución</button>}
+            {canCharge && simulationAllowed && <button type="button" onClick={() => onAction("simulate")} className={smallButtonClass}><FlaskConical aria-hidden="true" className="size-4" /> Simular pago (solo pruebas locales)</button>}
+          </div>
+
+          <div>
+            <h3 className="mb-2 text-sm font-extrabold text-[var(--ink)]">Historial</h3>
+            {order.history.length === 0 ? <p className="text-sm text-[var(--muted-strong)]">Sin historial.</p> : <ActivityTimeline entries={order.history} agentNames={agentNames} compact />}
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+function DialogActions({ onClose, saving, label }: { onClose: () => void; saving: boolean; label: string }) {
+  return (
+    <div className="grid gap-2 sm:grid-cols-2">
+      <button type="button" onClick={onClose} className={secondaryButtonClass}>Cancelar</button>
+      <button type="submit" disabled={saving} className={primaryButtonClass}>{saving ? "Guardando…" : label}</button>
+    </div>
+  );
+}
+
+function ConfirmPaymentDialog({ order, onClose, onSubmit }: { order: OwnerOrder; onClose: () => void; onSubmit: (input: { id: string; commissionCents?: number; note?: string }) => Promise<string> }) {
+  // El id se fija al abrir: reintentar el mismo envio no duplica el cobro.
+  const [id] = useState(() => window.crypto.randomUUID());
+  const [commission, setCommission] = useState("");
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  return (
+    <FinanceDialog title="Registrar cobro real" eyebrow={order.code} onClose={onClose}>
+      <form
+        className="space-y-4 px-5 py-5 sm:px-7"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const commissionCents = commission.trim() ? parseEurosInput(commission) : 0;
+          if (commissionCents === null || commissionCents > order.amountCents) return setError("La comisión debe ser un importe válido que no supere el del pedido.");
+          setSaving(true);
+          setError(await onSubmit({ id, commissionCents: commissionCents || undefined, note: note.trim() || undefined }));
+          setSaving(false);
+        }}
+      >
+        <p className="rounded-2xl bg-[var(--surface-muted)] p-3 text-sm text-[var(--ink)]">
+          Confirmas que has recibido <strong>{formatCents(order.amountCents)}</strong> de {order.clientName}. El importe lo fija el servidor desde el pedido. Cuenta como ingreso real.
+        </p>
+        <div>
+          <label htmlFor="payment-commission" className={labelClass}>Comisión de la pasarela (€, opcional)</label>
+          <input id="payment-commission" inputMode="decimal" value={commission} onChange={(event) => setCommission(event.target.value)} placeholder="0,00" className={inputClass} />
+        </div>
+        <div>
+          <label htmlFor="payment-note" className={labelClass}>Nota (opcional)</label>
+          <input id="payment-note" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ej.: transferencia recibida" className={inputClass} />
+        </div>
+        <InlineError message={error} />
+        <DialogActions onClose={onClose} saving={saving} label="Confirmar cobro" />
+      </form>
+    </FinanceDialog>
+  );
+}
+
+function RefundDialog({ order, onClose, onSubmit }: { order: OwnerOrder; onClose: () => void; onSubmit: (input: { id: string; amountCents: number; note?: string }) => Promise<string> }) {
+  const max = refundableCents(order.payments);
+  const [id] = useState(() => window.crypto.randomUUID());
+  const [amount, setAmount] = useState(centsToInput(max));
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  return (
+    <FinanceDialog title="Registrar devolución" eyebrow={order.code} onClose={onClose}>
+      <form
+        className="space-y-4 px-5 py-5 sm:px-7"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const amountCents = parseEurosInput(amount);
+          if (!amountCents || amountCents <= 0) return setError("Indica un importe mayor que cero.");
+          setSaving(true);
+          setError(await onSubmit({ id, amountCents, note: note.trim() || undefined }));
+          setSaving(false);
+        }}
+      >
+        <p className="rounded-2xl bg-[var(--surface-muted)] p-3 text-sm text-[var(--ink)]">Se descuenta del total cobrado. Máximo según los cobros registrados: <strong>{formatCents(max)}</strong>.</p>
+        <div>
+          <label htmlFor="refund-amount" className={labelClass}>Importe devuelto (€)</label>
+          <input id="refund-amount" required inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} className={inputClass} />
+        </div>
+        <div>
+          <label htmlFor="refund-note" className={labelClass}>Motivo (opcional)</label>
+          <input id="refund-note" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} className={inputClass} />
+        </div>
+        <InlineError message={error} />
+        <DialogActions onClose={onClose} saving={saving} label="Registrar devolución" />
+      </form>
+    </FinanceDialog>
+  );
+}
+
+function SimulateDialog({ order, onClose, onSubmit }: { order: OwnerOrder; onClose: () => void; onSubmit: (id: string) => Promise<string> }) {
+  const [id] = useState(() => window.crypto.randomUUID());
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  return (
+    <FinanceDialog title="Simular pago (solo pruebas locales)" eyebrow={order.code} onClose={onClose}>
+      <form
+        className="space-y-4 px-5 py-5 sm:px-7"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          setSaving(true);
+          setError(await onSubmit(id));
+          setSaving(false);
+        }}
+      >
+        <p className="flex items-start gap-2 rounded-2xl border-2 border-dashed border-[var(--line-strong)] bg-[var(--surface-soft)] p-3 text-sm text-[var(--ink)]">
+          <FlaskConical aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <span>{SIMULATED_LABEL} Desbloquea la entrega del pedido para probar el flujo, pero no suma al objetivo, al margen ni a las ventas reales.</span>
+        </p>
+        <InlineError message={error} />
+        <DialogActions onClose={onClose} saving={saving} label="Simular pago" />
+      </form>
+    </FinanceDialog>
+  );
+}
