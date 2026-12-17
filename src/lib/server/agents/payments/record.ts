@@ -37,7 +37,8 @@ function activityFor(provider: PaymentProvider, input: RecordPaymentInput) {
   return activityStatement({
     agentId: input.order.agentId, actor: "owner", actorId: input.ownerUserId, source: "server", action,
     entityType: "order", entityId: input.order.id, result,
-    summary: `${input.order.code} · ${formatEuros(input.amountCents)}${input.note ? ` · ${input.note}` : ""}`,
+    // La nota del propietario queda solo en el pago: el resumen de actividad tambien lo lee el agente.
+    summary: `${input.order.code} · ${formatEuros(input.amountCents)}`,
     evidenceText: provider.simulated ? "Pago simulado (solo pruebas locales): no cuenta como ingreso real." : provider.label,
   }, { onlyIfChanged: true });
 }
