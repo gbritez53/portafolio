@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   createClient as createClientRequest,
   createSubscription as createSubscriptionRequest,
@@ -127,10 +127,24 @@ export function useClients(
     return subscription;
   }, []);
 
-  return {
-    clients, loading, ready, error, refresh,
-    create, update, remove, refreshLogo,
-    createSubscription, updateSubscription, removeSubscription,
-    registerPayment, removePayment,
-  };
+  // Las altas, cambios y bajas tambien avisan del error: un 401 (boveda vencida) la bloquea, como en Gastos.
+  // El error se vuelve a lanzar para que el formulario lo muestre.
+  const mutations = useMemo(() => {
+    const reported = <Args extends unknown[], Result>(action: (...args: Args) => Promise<Result>) =>
+      async (...args: Args): Promise<Result> => {
+        try {
+          return await action(...args);
+        } catch (reason) {
+          onSessionError(reason);
+          throw reason;
+        }
+      };
+    return {
+      create: reported(create), update: reported(update), remove: reported(remove), refreshLogo: reported(refreshLogo),
+      createSubscription: reported(createSubscription), updateSubscription: reported(updateSubscription),
+      removeSubscription: reported(removeSubscription), registerPayment: reported(registerPayment), removePayment: reported(removePayment),
+    };
+  }, [onSessionError, create, update, remove, refreshLogo, createSubscription, updateSubscription, removeSubscription, registerPayment, removePayment]);
+
+  return { clients, loading, ready, error, refresh, ...mutations };
 }
