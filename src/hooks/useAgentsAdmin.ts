@@ -83,12 +83,18 @@ export function useAgentsResource<T>(
   const [nonce, setNonce] = useState(0);
   // `load` suele ser una funcion nueva en cada render: la que vale es la ultima, sin relanzar la carga.
   const loadRef = useRef(load);
+  const handleErrorRef = useRef(handleError);
   useEffect(() => {
     loadRef.current = load;
+    handleErrorRef.current = handleError;
   });
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      // Sin acceso no hay carga en curso: el indicador no puede quedarse girando.
+      setLoading(false);
+      return;
+    }
     const controller = new AbortController();
     setLoading(true);
     loadRef.current(controller.signal)
@@ -99,13 +105,13 @@ export function useAgentsResource<T>(
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
-        setError(handleError(reason));
+        setError(handleErrorRef.current(reason));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [enabled, key, nonce, handleError]);
+  }, [enabled, key, nonce]);
 
   const reload = useCallback(() => setNonce((value) => value + 1), []);
   return { data, loading, error, reload };
