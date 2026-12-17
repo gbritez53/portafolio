@@ -116,3 +116,18 @@ Route evidence: the parent context is past the long-session backstop, so T1 and 
     - There are no rendering tests for SectionSwitcher/Dashboard.
     - The UI was not checked visually (no build or dev server allowed).
 - **L12** — `.env.example` documents `AGENTS_OWNER_USER_ID`. Final: npm test 53 files / 426 tests, tsc 0. Nothing pushed. Next: user decisions on the follow-ups; visual check with `npm run dev`.
+- **L13** (2026-12-17) — User: "si, revisalos uno por uno". The whole-branch RDD candidate (13734 lines, granted) failed with `lens_context_budget_exceeded`, and no authority was created. The seven medium slices were then each granted by the user and reviewed on a detached worktree against their parent: ab992fc, 61c3b97, 77cb92f, bd8f7fc, a16dc0e, 567ef83 and 84af238. All were approved and acknowledged (authority burned). 77cb92f and 567ef83 had reviewer transport failures (`invalid_request`); bound STATUS reoffered the same slots, and the relaunch succeeded.
+  - Notable non-blocking advisories (follow-ups):
+    - `quotes.ts:109-115`: a stale decision on an older revision may override a pending status.
+    - Refunded orders count as pending income (`metrics.ts:26-33`).
+    - Partial refund order status (`orders.ts:24`).
+    - The per-IP rate limit trusts a spoofable `x-forwarded-for` (`api.ts:83-89`; same as site-session).
+    - A send blocked by the SQL guard returns `version_conflict` (`quote-action.ts:136-137`).
+    - The delivery/refund race error code.
+    - The deliverables idempotent retry ignores a changed payload.
+    - The admin QuotesView hardcodes the 100 € threshold instead of reading the setting.
+    - /dot coerces empty delivery days and empty progress to 0.
+    - /dot reloads can apply out of order.
+    - `useAgentSales` load catch ignores a session change.
+    - The drafts-taxes test is partly tautological.
+    - The SectionSwitcher pill transition (`SectionSwitcher.tsx:47-58`).
