@@ -53,8 +53,8 @@ Section numbers refer to the verbatim request in L1. Quoted fragments are the us
 | ID | Specs | Route | Status | Commit |
 | --- | --- | --- | --- | --- |
 | T0 | S1 | inline + explorer (map) | done | — |
-| T1 | S2, S3, S5–S7, S9, S11–S12 | delegated (writer, context backstop) | pending | — |
-| T2 | S4, S6–S9, S11 | delegated (writer, context backstop; after T1) | pending | — |
+| T1 | S2, S3, S5–S7, S9, S11–S12 | delegated (writer, context backstop) | done (RED: 3 domain files missing → GREEN; 84 tests) | see L3 |
+| T2 | S4, S6–S9, S11 | delegated (writer, context backstop; after T1) | done (RED: scenario modules missing; mutation checks 2/1/1/1 fail) | see L5 |
 | T3 | S3, S4, S10 | delegated (writer, parallel with T4/T5) | pending | — |
 | T4 | S5, S10 | delegated (writer, parallel with T3/T5) | pending | — |
 | T5 | S8, S10 | delegated (writer, parallel with T3/T4) | pending | — |
@@ -73,3 +73,15 @@ Route evidence: the parent context is past the long-session backstop, so T1 and 
 
 - **L1** (2026-12-17) — verbatim request: see `odd/tasks/agentes-request.md` (copied byte for byte from the user's message, including the prototype note) plus the line "Usa ODD para implementarlo, nada de SDD".
 - **L2** — Explorer map: sessions are a 32-byte base64url token stored as sha256 (`tokenHash`); panel cookie options are inline in `api/site-session.ts:13`, `vaultCookieOptions` is exported; scrypt `hashPanelPassword`/`verifyPanelPassword`; `consumeAttempt(key, limit, windowMs)`; Autónomo blobs are AES-GCM with AAD `prefix:v1:user:id`, and `decodeInvoiceBlob` drops unknown shapes; `AutonomoView` has no tabs (a radiogroup pill can serve as a tab bar); strict self-only meta CSP on every page; `output: 'static'` + `prerender = false` per route; vitest is node env, `.ts` tests only, Web Crypto available. No local `.env` (tests use in-memory libsql; local manual testing should use `TURSO_DATABASE_URL=file:...`).
+- **L3** — T1 done. 15 additive tables (activity append-only via triggers; one confirmed payment per order via partial unique index; `simulated = (provider = 'simulated')` CHECK); auth in `src/lib/server/agents/auth.ts` (`ensureAgent`, `createInvitation`, `suspendAgent`, `activateAgent`, `revokeSessions`, `resetAccess`); middleware gets +1 branch before the admin ones; Dot API in `src/pages/api/agent/*`; contract in `odd/tasks/agentes-api.md`. Parent spot check: `npm test` 40 files / 310 tests, `tsc` 0. Writer deviations: redeem does not log in (separate login); logout requires a session; approval enforced in JS and in SQL. Open (deferred, non-blocking): VAT assumed included in collected amounts (matches prototype 25 € = 20,66 + 4,34); refund then re-charge of the same order blocked by the one-confirmed index; acceptance on a discarded opportunity turns it converted.
+- **L4** — Independent verifier on T1 (a0d57aa): no blockers. 14 probes plus a race probe pass. These are committed as `t1-regression.test.ts` and `approval-race.test.ts`. Advisories:
+  - A send blocked by the SQL guard returns `version_conflict`.
+  - A 0 € quote counts as paid.
+  - The cumulative rule is per opportunity.
+  - A draft sibling blocks acceptance.
+  - The rate-limit IP uses `x-forwarded-for`, as in site-session.
+
+  The RDD review of T1 was granted by the user, but START failed with `lens_context_budget_exceeded` (4434 lines), and no authority was created. Remedy: the unpushed history is split into smaller work-unit commits, which are reviewed one by one.
+- **L5** — T2 done: owner API (15 routes, `AGENTS_OWNER_USER_ID` + `safeEqual`, 403 if unset), payments port (manual, plus a simulated provider denied in PROD and a Stripe stub), `autonomo_invoice_drafts` + endpoint, §11 scenario test (26 tests). Parent spot check: 43 files / 351 tests, tsc 0.
+  - Writer deviations: overview sums the agents' goals; drafts are allowed on simulated-paid orders (flagged simulated); payment/draft activity rows are visible to Dot (existence only); optional `vatRateBps` setting.
+  - Open: Dot sees the "borrador preparado" activity row; global vs per-agent goal.
