@@ -1,0 +1,75 @@
+# Agentes y espacio de trabajo de Dot
+
+Objective: owner-only "Agentes" tab in /admin, an independent /dot workspace with its own revocable agent auth, and an Autónomo "Ventas de agentes" view with browser-encrypted invoice drafts. First local, persistent, verifiable version.
+Branch: `feat/agentes` (from main 6cb9411) · Delivery: work-unit commits, merge to main only when the user asks ("No hagas push") · Tests: `npm test` (vitest, src/**/*.test.ts, node env, in-memory libsql via `vi.stubEnv("TURSO_DATABASE_URL", ":memory:")`).
+
+## Specs
+
+Section numbers refer to the verbatim request in L1. Quoted fragments are the user's words.
+
+- **S1 Análisis** (§1) — analyze before modifying; brief solution summary, then implement "sin esperar confirmaciones rutinarias". Respect conventions, keep all current features.
+- **S2 Negocio** (§2) — "Objetivo inicial: 60 € cobrados." "Inversión inicial: 0 €." "Presupuestos inferiores a 100 €: autónomos." "Presupuestos de 100 € o superiores: aprobación de Gabriel." "Moneda: EUR." "Zona horaria: Europe/Madrid." Multi-agent ready, only Dot at first.
+- **S3 Arquitectura** (§3) — new "Agentes" tab in /admin via the React switcher, sixth section "sin romper el diseño móvil"; independent route "/dot" with "autenticación completamente independiente"; "Dot nunca debe necesitar mi contraseña maestra, mi passkey, mi bóveda ni mi sesión administrativa."
+- **S4 Panel Agentes** (§4) — views RESUMEN, OPORTUNIDADES, PRESUPUESTOS (+ "bandeja de aprobaciones": "Aprobar. Rechazar. Solicitar modificaciones. Añadir instrucciones."), PEDIDOS, VENTAS, ACTIVIDAD, CONFIGURACIÓN, with the fields and states listed in §4. "No muestres estados ficticios como "Dot está trabajando"". Opportunity states: "Detectada. Analizada. Contactada. En negociación. Convertida. Descartada." "Los presupuestos de 100 € o superiores deben quedar bloqueados hasta mi aprobación." "El servidor debe aplicar esta regla, incluyendo modificaciones posteriores, descuentos y ampliaciones del mismo trabajo." "Una modificación relevante invalida la aprobación anterior." "No inventes importes fiscales desconocidos." "El progreso hacia los 60 € se calcula únicamente con cobros reales confirmados, descontando devoluciones." "El historial debe generarse desde el servidor." "Dot no podrá borrar ni modificar el historial de auditoría." Configuration controls with the note that they "afectan al acceso al panel y no controlan directamente el agente de ChatGPT".
+- **S5 Espacio /dot** (§5) — sections and main actions listed in §5; browser-agent friendly (semantic HTML, explicit labels, stable ids, clear messages, keyboard, no hover-only actions). "No simules el envío de correos, la comunicación con clientes ni la ejecución de trabajos que ocurren fuera del sistema." "Distingue claramente entre acciones registradas por Dot y eventos verificados automáticamente por el servidor."
+- **S6 Seguridad** (§6) — every requirement and every "Dot no podrá" item in §6; "No debilites el middleware actual"; "No confíes en datos enviados por el frontend para determinar el propietario, los permisos o el estado de un pago."; "No asumas que cualquier usuario que desbloquee su bóveda es el propietario de Diseño Creativo."
+- **S7 Base de datos** (§7) — integer cents, stable ids, indexes, uniqueness, atomic batches, idempotency, concurrency control, isolation. "No reutilices la tabla de pagos de suscripciones para registrar encargos puntuales." "No alteres destructivamente las tablas actuales." "No ejecutes migraciones contra producción."
+- **S8 Autónomo** (§8) — view "Ventas de agentes"; "Permite preparar un borrador privado para revisión." Drafts "persistirse por separado y quedar excluidos de los cálculos fiscales"; encrypted in the browser after unlocking the vault; "Evita importar una misma venta dos veces."; "Dot nunca debe obtener las claves de cifrado ni acceder al contenido privado de Autónomo."
+- **S9 Integraciones** (§9) — decoupled provider interfaces; "proveedor de pagos simulado exclusivamente para pruebas locales", "aislada de producción y claramente identificada"; "Nunca permitas que un pago simulado aumente el contador de ingresos reales." Future webhooks need their own route and cryptographic verification without disabling general protections.
+- **S10 Diseño** (§10) — reuse the panel's visual system (lucide-react), empty states, progress, filters, desktop and mobile; "Toda la interfaz debe estar en español." Prototype `~/Desktop/Diseno-Creativo-Dot.html` is a reference only; the request wins on conflicts.
+- **S11 Escenario** (§11) — the 15-step scenario with Clara (catalog PDF of 80 products → Excel, 25 €) plus every "Comprueba también" item, with fictitious data only.
+- **S12 Entrega** (§12) — local only; "No ejecutes npm run build ni astro build."; "Escribe pruebas antes de implementar las reglas de negocio."; "No utilices bases de datos reales para las pruebas."; no push, deploy, paid services, real clients or charges, unnecessary dependencies, secrets, second AI agent or paid AI APIs. Final report with the 10 listed items.
+
+## Decisions (assumptions, marked)
+
+- **D1 (assumption)** Owner identity: server env `AGENTS_OWNER_USER_ID` (a vault user id). Admin agent APIs live under `/admin/api/user-vault/agents/*`, so they need the panel session plus the vault session, plus `locals.userId === AGENTS_OWNER_USER_ID`. Unset means everybody is denied (deny by default). The `vault_users.team_member` self-asserted link is not used for ownership.
+- **D2 (assumption)** Agent boundary: page `/dot` and API `/api/agent/*`. A separate HttpOnly cookie `dc_agent_session` holds a hashed token in `agent_sessions`. The middleware gains an independent branch that resolves it into `locals.agentId`; the existing admin branches are unchanged. The `/api/` Origin check still covers agent writes.
+- **D3 (assumption)** Linking: the owner creates a one-time invitation code (shown once, stored hashed, expiring, typed into a form and never put in a URL). Dot redeems it at /dot by choosing a passphrase (stored with the panel-password hash). Login is the agent handle plus the passphrase, rate-limited. "Restablecer" revokes the credential and the sessions and issues a new invitation.
+- **D4 (assumption)** Approval scope: the threshold applies to the cumulative total of the opportunity's live quotes (same job). An approval is bound to the quote's revision; any change to items, total or scope bumps the revision and voids it.
+- **D5 (assumption)** Simulated payments are allowed only when `import.meta.env.PROD` is false. They are triggered by the owner from the panel, stored with `simulated = 1`, unlock the workflow (delivery) and are excluded from every real metric.
+- **D6 (assumption)** In V1 deliverables are references (name and link or description). Private file upload is pending, behind a storage port.
+
+## Architecture (binding for every task)
+
+- **Domain (pure, tested first)** `src/types/agents.ts`, `src/lib/agents/*`: money in integer cents; quote totals from line items; approval requirement = cumulative live quotes of the same opportunity ≥ `approval_threshold_cents` (default 10000); `revision` + content hash per quote; approval valid only for the current revision; state machines; metrics computed from rows (real = `simulated = 0`; collected = confirmed payments − refunds).
+- **Agent auth (server)** `src/lib/server/agents/*`. It reuses `tokenHash` (site-session), `hashPanelPassword`/`verifyPanelPassword` (panel-password), `consumeAttempt`/`resetAttempts` (rate-limit) and `safeEqual`.
+  - Invitation code: 32 random bytes, base64url, stored as its sha256, single use, expires after 24 h, shown once to the owner, typed into a form (never in a URL).
+  - Redeeming sets the agent passphrase (≥ 16 chars, scrypt).
+  - Login: agent handle + passphrase. Rate keys `agent:{ip}` and `agent:global`.
+  - Session cookie `dc-agent-session`: httpOnly, sameSite strict, secure in PROD, path `/api/agent`, 12 h sliding.
+  - The session row stores only the token hash. Suspending the agent or "revocar" deletes the sessions. "Restablecer" also clears the credential.
+- **Middleware**: a new, independent branch for `/api/agent/*`. Public paths are only `POST /api/agent/session` (login), `POST /api/agent/invitation` (redeem) and `GET /api/agent/session` (status, no data). Every other path requires a valid agent session plus an active agent and sets `locals.agentId`; otherwise 401. The existing admin branches stay unchanged, and the `/api/` Origin check keeps covering agent writes.
+- **Owner (server)**: `AGENTS_OWNER_USER_ID` env equals `locals.userId` under `/admin/api/user-vault/agents/*`. Unset means 403 for everyone.
+- **APIs**:
+  - `/api/agent/*` (Dot): only its own rows (`agent_id = locals.agentId`). No route can approve, confirm payments, change settings or delete activity.
+  - `/admin/api/user-vault/agents/*` (owner): overview, lists, approvals, instructions, settings, access (invite, suspend, revoke, reset), interventions, manual payment and refund, simulated payment (only `!import.meta.env.PROD`), sales.
+- **Writes**: client-generated UUIDs with `INSERT … ON CONFLICT(id) DO NOTHING` (idempotent retries); `version` + `expectedVersion` for concurrency (409). One `database.batch(..., "write")` per command, which includes its `agent_activity` row.
+- **Payments port** `src/lib/server/agents/payments/*`: `PaymentProvider` interface; `simulated` provider (non-PROD only, `simulated = 1`); `manual` (owner-confirmed real payment). Stripe and webhooks are future work, each on its own route with signature verification. `UNIQUE(provider, provider_ref)` makes payments idempotent, and an order cannot be paid twice.
+- **Autónomo drafts**: table `autonomo_invoice_drafts(id, user_id, source_kind, source_id, payload, payload_iv, payload_version, created_at, updated_at, UNIQUE(user_id, source_kind, source_id))`, owner-only for `agent_order`. A new blob type and AAD `aut-draft:v1:{u}:{id}`. It is never loaded into `autonomo.invoices`, so taxes are untouched.
+- **Pages**: `src/pages/dot/index.astro` (client:only React, its own fetch prefix `/api/agent`), plus an "Agentes" tab in `Dashboard` (SectionSwitcher generalised to N sections).
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+| --- | --- | --- | --- | --- |
+| T0 | S1 | inline + explorer (map) | done | — |
+| T1 | S2, S3, S5–S7, S9, S11–S12 | delegated (writer, context backstop) | pending | — |
+| T2 | S4, S6–S9, S11 | delegated (writer, context backstop; after T1) | pending | — |
+| T3 | S3, S4, S10 | delegated (writer, parallel with T4/T5) | pending | — |
+| T4 | S5, S10 | delegated (writer, parallel with T3/T5) | pending | — |
+| T5 | S8, S10 | delegated (writer, parallel with T3/T4) | pending | — |
+| T6 | all | delegated (independent verifier, Risk items 1–2) | pending | — |
+
+- **T1**: types + pure domain rules (tests first), agent tables in `turso.ts`, agent auth (invitation, credential, session), middleware branch, `/api/agent/*` Dot API, and the API contract in `odd/tasks/agentes-api.md`.
+- **T2**: owner API `/admin/api/user-vault/agents/*`, payments port + simulated provider, sales endpoint, `autonomo_invoice_drafts` table + endpoint, and the end-to-end §11 scenario test over the handlers.
+- **T3**: admin "Agentes" tab UI (7 views) + six-section switcher.
+- **T4**: the `/dot` workspace UI.
+- **T5**: Autónomo "Ventas de agentes" view + browser-encrypted drafts.
+- **T6**: independent verifier over the whole feature.
+
+Route evidence: the parent context is past the long-session backstop, so T1 and T2 are delegated sequentially (T2 depends on T1's schema and helpers). T3, T4 and T5 are independent UI units with disjoint edit surfaces and several hundred lines each, launched in parallel after T2.
+
+## Log
+
+- **L1** (2026-12-17) — verbatim request: see `odd/tasks/agentes-request.md` (copied byte for byte from the user's message, including the prototype note) plus the line "Usa ODD para implementarlo, nada de SDD".
+- **L2** — Explorer map: sessions are a 32-byte base64url token stored as sha256 (`tokenHash`); panel cookie options are inline in `api/site-session.ts:13`, `vaultCookieOptions` is exported; scrypt `hashPanelPassword`/`verifyPanelPassword`; `consumeAttempt(key, limit, windowMs)`; Autónomo blobs are AES-GCM with AAD `prefix:v1:user:id`, and `decodeInvoiceBlob` drops unknown shapes; `AutonomoView` has no tabs (a radiogroup pill can serve as a tab bar); strict self-only meta CSP on every page; `output: 'static'` + `prerender = false` per route; vitest is node env, `.ts` tests only, Web Crypto available. No local `.env` (tests use in-memory libsql; local manual testing should use `TURSO_DATABASE_URL=file:...`).
