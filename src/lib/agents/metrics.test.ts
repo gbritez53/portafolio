@@ -77,6 +77,18 @@ describe("agent metrics", () => {
     expect(metrics.pendingIncomeCents).toBe(2500);
   });
 
+  it("does not count a refunded order as pending income", () => {
+    const metrics = computeMetrics(base({
+      orders: [{ id: "o1", amountCents: 2500, workStatus: "delivered" }],
+      payments: [
+        { orderId: "o1", kind: "payment", status: "confirmed", simulated: false, amountCents: 2500, commissionCents: 0 },
+        { orderId: "o1", kind: "refund", status: "confirmed", simulated: false, amountCents: 2500, commissionCents: 0 },
+      ],
+    }));
+    expect(metrics.collectedCents).toBe(0);
+    expect(metrics.pendingIncomeCents).toBe(0);
+  });
+
   it("has no conversion rate before the first quote is sent", () => {
     expect(computeMetrics(base()).conversionRate).toBeNull();
   });

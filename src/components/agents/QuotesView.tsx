@@ -5,7 +5,7 @@ import { ActivityTimeline, Badge, Details, EmptyState, ErrorState, FilterChips, 
 import { FinanceDialog, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from "@/components/finances/FinanceDialog";
 import { useAgentsResource } from "@/hooks/useAgentsAdmin";
 import { createInstruction, decideApproval, listApprovals, listQuotes } from "@/lib/agents-admin-api";
-import { formatCents, formatDateTime } from "@/lib/agents-admin/format";
+import { approvalThresholdLabel, formatCents, formatDateTime } from "@/lib/agents-admin/format";
 import { countBy, sortApprovalInbox } from "@/lib/agents-admin/filters";
 import { APPROVAL_DECISION_LABELS, QUOTE_APPROVAL_STATE_LABELS, QUOTE_STATUS_LABELS, QUOTE_STATUSES, type ApprovalDecision, type OwnerQuote, type QuoteStatus } from "@/types/agents";
 
@@ -26,7 +26,7 @@ const decisionCopy: Record<ApprovalDecision, { title: string; submit: string; to
   changes_requested: { title: "Solicitar modificaciones", submit: "Solicitar modificaciones", toast: "Modificaciones solicitadas", noteLabel: "Qué debe cambiar" },
 };
 
-function ApprovalInbox({ admin, agentNames, showToast }: AgentsViewProps) {
+function ApprovalInbox({ admin, agents, agentNames, showToast }: AgentsViewProps) {
   const approvals = useAgentsResource(admin.enabled, listApprovals, `approvals:${admin.revision}`, admin.handleError);
   const [deciding, setDeciding] = useState<{ quote: OwnerQuote; decision: ApprovalDecision } | null>(null);
   const [instructing, setInstructing] = useState<OwnerQuote | null>(null);
@@ -36,7 +36,7 @@ function ApprovalInbox({ admin, agentNames, showToast }: AgentsViewProps) {
     <Panel
       title="Bandeja de aprobaciones"
       id="agents-approvals"
-      description="Los presupuestos de 100 € o más (sumando todo el trabajo) quedan bloqueados hasta tu decisión. La aprobación vale solo para la revisión que ves: cualquier cambio posterior la invalida."
+      description={`Los presupuestos que alcanzan ${approvalThresholdLabel(agents)} (sumando todo el trabajo) quedan bloqueados hasta tu decisión. La aprobación vale solo para la revisión que ves: cualquier cambio posterior la invalida.`}
     >
       {notice && <div className="mb-3"><ErrorState message={notice} /></div>}
       <ResourceView

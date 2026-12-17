@@ -109,3 +109,11 @@ export function activitySourceLabel(source: AgentActivity["source"], agentName: 
 export function activityActorLabel(actor: AgentActivity["actor"], agentName: string): string {
   return actor === "agent" ? agentName : actor === "owner" ? "Gabriel" : "Sistema";
 }
+
+/** Entero dentro de [min, max] escrito en un campo de texto. Vacio o en blanco es null: nunca se lee como 0. */
+export function parseWholeNumber(text: string, min: number, max: number): number | null {
+  const trimmed = text.trim();
+  if (!/^-?\d+$/.test(trimmed)) return null;
+  const value = Number(trimmed);
+  return Number.isSafeInteger(value) && value >= min && value <= max ? value : null;
+}

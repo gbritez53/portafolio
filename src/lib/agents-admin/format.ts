@@ -100,3 +100,10 @@ export function safeExternalUrl(value: string): string | null {
     return null;
   }
 }
+
+/** Limite de aprobacion que se muestra en la bandeja: el configurado, nunca un 100 € fijo. */
+export function approvalThresholdLabel(agents: Array<{ settings: { approvalThresholdCents: number } }>): string {
+  const limits = [...new Set(agents.map((agent) => agent.settings.approvalThresholdCents))];
+  if (limits.length === 0) return "el límite configurado";
+  return limits.length === 1 ? formatCents(limits[0]) : "el límite de cada agente";
+}

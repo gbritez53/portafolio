@@ -4,7 +4,7 @@ import { useDotForm } from "@/hooks/useDotForm";
 import type { DotWorkspace } from "@/hooks/useDotWorkspace";
 import { addDeliverable, createOrder, registerDelivery, updateOrderProgress } from "@/lib/dot-api";
 import { formatCents, formatDateTime, formatDay, isHttpLink } from "@/lib/dot/format";
-import { deliveryBlock } from "@/lib/dot/rules";
+import { deliveryBlock, parseWholeNumber } from "@/lib/dot/rules";
 import {
   Badge, Callout, cardClass, EmptyState, Field, FormFeedback, inputClass, optionsFrom, primaryButtonClass, Progress, secondaryButtonClass, Section, Select, textareaClass,
 } from "@/components/dot/ui";
@@ -54,10 +54,10 @@ function ProgressForm({ order, workspace }: { order: Order; workspace: DotWorksp
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    const progressPercent = Number(percent);
-    const revisions = Number(revisionsUsed);
-    if (!Number.isInteger(progressPercent) || progressPercent < 0 || progressPercent > 100) return form.setError("El progreso debe ser un número entero entre 0 y 100.");
-    if (!Number.isInteger(revisions) || revisions < 0 || revisions > 100) return form.setError("Las revisiones usadas deben ser un número entero entre 0 y 100.");
+    const progressPercent = parseWholeNumber(percent, 0, 100);
+    const revisions = parseWholeNumber(revisionsUsed, 0, 100);
+    if (progressPercent === null) return form.setError("El progreso debe ser un número entero entre 0 y 100.");
+    if (revisions === null) return form.setError("Las revisiones usadas deben ser un número entero entre 0 y 100.");
     await form.submit(() => workspace.run(() => updateOrderProgress({
       id: order.id, expectedVersion: order.version, workStatus, progressPercent, progressNote: note, revisionsUsed: revisions,
     }), `${order.code}: progreso actualizado.`), "Progreso actualizado.");

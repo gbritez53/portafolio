@@ -4,7 +4,7 @@ import { useDotForm } from "@/hooks/useDotForm";
 import type { DotWorkspace } from "@/hooks/useDotWorkspace";
 import { createQuote, updateQuote, type QuoteFields } from "@/lib/dot-api";
 import { centsToEurosInput, formatCents, parseEurosToCents } from "@/lib/dot/format";
-import { approvalPreview, emptyItemDraft, itemToDraft, parseItemDrafts, previewTotals, type ItemDraft } from "@/lib/dot/rules";
+import { approvalPreview, emptyItemDraft, itemToDraft, parseItemDrafts, parseWholeNumber, previewTotals, type ItemDraft } from "@/lib/dot/rules";
 import { Callout, cardClass, Field, FormFeedback, inputClass, primaryButtonClass, secondaryButtonClass, Select, textareaClass } from "@/components/dot/ui";
 import type { Opportunity, Quote } from "@/types/agents";
 
@@ -53,10 +53,10 @@ export function QuoteEditor({ workspace, opportunities, quotes, thresholdCents, 
     if (discountCents === null) return form.setError("El descuento no es un importe válido.");
     if (totals.discountTooHigh) return form.setError("El descuento no puede superar el subtotal.");
     if (!scope.trim()) return form.setError("Describe el alcance del trabajo.");
-    const days = Number(deliveryDays);
-    const revisions = Number(revisionsIncluded);
-    if (!Number.isInteger(days) || days < 0 || days > 365) return form.setError("El plazo de entrega debe ser un número entero de 0 a 365 días.");
-    if (!Number.isInteger(revisions) || revisions < 0 || revisions > 20) return form.setError("Las revisiones incluidas deben ser un número entero de 0 a 20.");
+    const days = parseWholeNumber(deliveryDays, 0, 365);
+    const revisions = parseWholeNumber(revisionsIncluded, 0, 20);
+    if (days === null) return form.setError("El plazo de entrega debe ser un número entero de 0 a 365 días.");
+    if (revisions === null) return form.setError("Las revisiones incluidas deben ser un número entero de 0 a 20.");
     const fields: QuoteFields = { items: parsed.items, discountCents, scope: scope.trim(), deliveryDays: days, revisionsIncluded: revisions };
     const message = quote ? `Presupuesto ${quote.number} guardado.` : "Presupuesto creado como borrador.";
     const result = await form.submit(

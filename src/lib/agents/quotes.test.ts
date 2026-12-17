@@ -124,6 +124,8 @@ describe("revision and approval validity", () => {
     expect(approvalState({ status: "draft", revision: 1, required: false, approvals: [] })).toBe("not_required");
     expect(approvalState({ status: "draft", revision: 1, required: true, approvals: [] })).toBe("required");
     expect(approvalState({ status: "pending_approval", revision: 1, required: true, approvals: [] })).toBe("pending");
+    // Tras "solicitar modificaciones", una nueva solicitud sobre la misma revision vuelve a quedar pendiente.
+    expect(approvalState({ status: "pending_approval", revision: 1, required: true, approvals: [{ revision: 1, decision: "changes_requested" }] })).toBe("pending");
     expect(approvalState({ status: "approved", revision: 1, required: true, approvals: [{ revision: 1, decision: "approved" }] })).toBe("approved");
     expect(approvalState({ status: "changes_requested", revision: 1, required: true, approvals: [{ revision: 1, decision: "changes_requested" }] })).toBe("changes_requested");
     expect(approvalState({ status: "rejected", revision: 1, required: true, approvals: [{ revision: 1, decision: "rejected" }] })).toBe("rejected");

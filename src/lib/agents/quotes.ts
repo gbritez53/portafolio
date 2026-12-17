@@ -108,9 +108,10 @@ export function hasValidApproval(revision: number, approvals: DecisionRow[]): bo
 
 export function approvalState(input: { status: QuoteStatus; revision: number; required: boolean; approvals: DecisionRow[] }): QuoteApprovalState {
   if (input.status === "rejected") return "rejected";
+  // Una solicitud abierta manda sobre una decision anterior de la misma revision (p. ej. tras pedir modificaciones).
+  if (input.status === "pending_approval") return "pending";
   const decision = latestDecision(input.revision, input.approvals);
   if (decision) return decision;
-  if (input.status === "pending_approval") return "pending";
   return input.required ? "required" : "not_required";
 }
 

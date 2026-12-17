@@ -23,11 +23,12 @@ export function computeMetrics(input: MetricsInput): AgentMetrics {
   const expensesCents = input.expenses.filter((expense) => !expense.simulated).reduce((sum, expense) => sum + expense.amountCents, 0);
 
   // Ingresos pendientes: lo que falta cobrar de verdad en pedidos no cancelados (un cobro simulado no lo reduce).
+  // Un pedido devuelto ya no se espera cobrar: no cuenta como pendiente.
   const pendingIncomeCents = input.orders
     .filter((order) => order.workStatus !== "cancelled")
     .reduce((sum, order) => {
       const paid = orderPaymentStatus(order.amountCents, real.filter((payment) => payment.orderId === order.id));
-      if (paid.status === "paid") return sum;
+      if (paid.status === "paid" || paid.status === "refunded") return sum;
       const realNet = real.filter((payment) => payment.orderId === order.id).reduce((total, payment) => total + signed(payment), 0);
       return sum + Math.max(0, order.amountCents - realNet);
     }, 0);

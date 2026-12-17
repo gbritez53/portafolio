@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  approvalThresholdLabel,
   bpsToInput,
   centsToInput,
   formatCents,
@@ -124,5 +125,18 @@ describe("safeExternalUrl", () => {
     expect(safeExternalUrl("data:text/html,hi")).toBeNull();
     expect(safeExternalUrl("Entregado por correo")).toBeNull();
     expect(safeExternalUrl("")).toBeNull();
+  });
+});
+
+describe("approvalThresholdLabel", () => {
+  const agent = (approvalThresholdCents: number) => ({ settings: { approvalThresholdCents } });
+
+  it("shows the configured limit instead of a fixed 100 €", () => {
+    expect(approvalThresholdLabel([agent(15000)])).toBe(formatCents(15000));
+  });
+
+  it("speaks of each agent's limit when they differ, and of the configured limit when none is loaded", () => {
+    expect(approvalThresholdLabel([agent(10000), agent(20000)])).toBe("el límite de cada agente");
+    expect(approvalThresholdLabel([])).toBe("el límite configurado");
   });
 });

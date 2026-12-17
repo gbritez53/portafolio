@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  activityActorLabel, activitySourceLabel, approvalPreview, availableQuoteActions, deliveryBlock, itemToDraft, parseItemDrafts, previewTotals, sendBlock,
+  activityActorLabel, activitySourceLabel, approvalPreview, availableQuoteActions, deliveryBlock, itemToDraft, parseItemDrafts, parseWholeNumber, previewTotals, sendBlock,
 } from "@/lib/dot/rules";
 import type { QuoteStatus } from "@/types/agents";
 
@@ -118,5 +118,23 @@ describe("itemToDraft", () => {
   it("turns server cents back into editable euro text", () => {
     expect(itemToDraft({ description: "Excel", quantity: 2, unitCents: 1250 })).toEqual({ description: "Excel", quantity: "2", unitPrice: "12,50" });
     expect(parseItemDrafts([itemToDraft({ description: "Excel", quantity: 2, unitCents: 1250 })]).items).toEqual([{ description: "Excel", quantity: 2, unitCents: 1250 }]);
+  });
+});
+
+describe("parseWholeNumber", () => {
+  it("rejects empty or blank fields instead of reading them as 0", () => {
+    expect(parseWholeNumber("", 0, 365)).toBeNull();
+    expect(parseWholeNumber("   ", 0, 100)).toBeNull();
+  });
+
+  it("accepts whole numbers inside the range, including 0 when typed", () => {
+    expect(parseWholeNumber("0", 0, 100)).toBe(0);
+    expect(parseWholeNumber(" 7 ", 0, 365)).toBe(7);
+  });
+
+  it("rejects decimals, negatives and values out of range", () => {
+    expect(parseWholeNumber("3.5", 0, 365)).toBeNull();
+    expect(parseWholeNumber("-1", 0, 365)).toBeNull();
+    expect(parseWholeNumber("366", 0, 365)).toBeNull();
   });
 });
