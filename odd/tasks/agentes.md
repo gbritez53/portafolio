@@ -131,3 +131,11 @@ Route evidence: the parent context is past the long-session backstop, so T1 and 
     - `useAgentSales` load catch ignores a session change.
     - The drafts-taxes test is partly tautological.
     - The SectionSwitcher pill transition (`SectionSwitcher.tsx:47-58`).
+- **L14** (2026-12-17) — User: "continua pero sin las revisiones". RDD was disabled for this clone (`gentle-ai review mode disable --scope clone`).
+  - Four follow-ups were fixed test-first (RED: 7 failing tests → GREEN):
+    - The approvals inbox shows the configured threshold (`approvalThresholdLabel`).
+    - /dot rejects empty numeric fields instead of saving 0 (`parseWholeNumber`).
+    - Refunded orders no longer count as pending income.
+    - A new approval request on the same revision shows "pending" after "changes_requested". It is display only; every consumer compares against "approved".
+  - Not changed: the per-IP rate limit trusting `x-forwarded-for`. The Astro Vercel adapter derives `clientAddress` from the same header (`@astrojs/internal-helpers/request.js getClientIpAddress`), and Vercel's docs only guarantee the overwrite when a proxy sits on top of Vercel. A code change here would not reduce exposure; the passphrase strength (≥16 chars, scrypt) and the global limit bound brute force.
+  - npm test: 53 files / 432 tests; tsc 0.
