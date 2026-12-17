@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
 import { json } from "@/lib/api-response";
 import { billingIntervalFor } from "@/config/subscription-types";
+import { canAccessClient, canAccessSubscription, clientNotFound, getTeamMember, teamMemberRequired } from "@/lib/server/client-access";
 import { getTurso, TursoConfigurationError } from "@/lib/turso";
 import type { Subscription, SubscriptionPayload, SubscriptionType } from "@/types/client";
 
@@ -81,14 +82,15 @@ async function parsePayload(request: Request) {
   }
 }
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, locals }) => {
   const payload = await parsePayload(request);
   if (!payload) return json({ error: "Datos de servicio no válidos." }, { status: 400 });
 
   try {
     const database = await getTurso();
-    const client = await database.execute({ sql: "SELECT id FROM clients WHERE id = ?", args: [payload.clientId] });
-    if (client.rows.length === 0) return json({ error: "El cliente no existe." }, { status: 404 });
+    const member = await getTeamMember(database, locals.userId!);
+    if (!member) return teamMemberRequired();
+    if (!(await canAccessClient(database, payload.clientId, member))) return clientNotFound();
 
     const billingInterval = billingIntervalFor(payload.type as SubscriptionType);
     await database.execute({
@@ -102,14 +104,15 @@ export const POST: APIRoute = async ({ request }) => {
   }
 };
 
-export const PUT: APIRoute = async ({ request }) => {
+export const PUT: APIRoute = async ({ request, locals }) => {
   const payload = await parsePayload(request);
   if (!payload) return json({ error: "Datos de servicio no válidos." }, { status: 400 });
 
   try {
     const database = await getTurso();
-    const existing = await findSubscription(payload.id);
-    if (!existing) return json({ error: "El servicio no existe." }, { status: 404 });
+    const member = await getTeamMember(database, locals.userId!);
+    if (!member) return teamMemberRequired();
+    if (!(await canAccessSubscription(database, payload.id, member))) return json({ error: "El servicio no existe." }, { status: 404 });
 
     const billingInterval = billingIntervalFor(payload.type as SubscriptionType);
     await database.execute({
@@ -122,7 +125,7 @@ export const PUT: APIRoute = async ({ request }) => {
   }
 };
 
-export const DELETE: APIRoute = async ({ request }) => {
+export const DELETE: APIRoute = async ({ request, locals }) => {
   let body: { id?: unknown };
   try {
     body = (await request.json()) as { id?: unknown };
@@ -135,6 +138,9 @@ export const DELETE: APIRoute = async ({ request }) => {
 
   try {
     const database = await getTurso();
+    const member = await getTeamMember(database, locals.userId!);
+    if (!member) return teamMemberRequired();
+    if (!(await canAccessSubscription(database, body.id, member))) return json({ error: "El servicio no existe." }, { status: 404 });
     await database.batch([
       { sql: "DELETE FROM payments WHERE subscription_id = ?", args: [body.id] },
       { sql: "DELETE FROM subscriptions WHERE id = ?", args: [body.id] },

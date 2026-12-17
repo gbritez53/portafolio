@@ -248,6 +248,14 @@ export async function getTurso(): Promise<Client> {
       await client.execute("ALTER TABLE clients ADD COLUMN logo TEXT NOT NULL DEFAULT ''");
     }
 
+    // Persona del equipo de cada usuario de la boveda (ve los clientes donde figura como responsable).
+    // Se elige una vez; el indice unico impide que dos usuarios sean la misma persona.
+    const vaultUserColumns = await client.execute("PRAGMA table_info(vault_users)");
+    if (!vaultUserColumns.rows.some((row) => String(row.name) === "team_member")) {
+      await client.execute("ALTER TABLE vault_users ADD COLUMN team_member TEXT");
+    }
+    await client.execute("CREATE UNIQUE INDEX IF NOT EXISTS vault_users_team_member_idx ON vault_users(team_member)");
+
     // Momento del desbloqueo: las sesiones previas quedan en 0 (nunca cuentan como recientes).
     const sessionColumns = await client.execute("PRAGMA table_info(vault_sessions)");
     if (!sessionColumns.rows.some((row) => String(row.name) === "created_at")) {

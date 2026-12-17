@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
 import { json } from "@/lib/api-response";
 import { addInterval, getTodayKey } from "@/lib/dates";
+import { canAccessPayment, canAccessSubscription, getTeamMember, teamMemberRequired } from "@/lib/server/client-access";
 import { getTurso, TursoConfigurationError } from "@/lib/turso";
 import type { BillingInterval, Payment, Subscription } from "@/types/client";
 
@@ -57,7 +58,7 @@ async function findSubscriptionWithPayments(id: string): Promise<Subscription | 
   };
 }
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, locals }) => {
   let body: { subscriptionId?: unknown; amount?: unknown; periods?: unknown; note?: unknown };
   try {
     body = (await request.json()) as typeof body;
@@ -78,6 +79,9 @@ export const POST: APIRoute = async ({ request }) => {
 
   try {
     const database = await getTurso();
+    const member = await getTeamMember(database, locals.userId!);
+    if (!member) return teamMemberRequired();
+    if (!(await canAccessSubscription(database, body.subscriptionId, member))) return json({ error: "El servicio no existe." }, { status: 404 });
     const subscriptionResult = await database.execute({ sql: "SELECT next_due_date, billing_interval FROM subscriptions WHERE id = ?", args: [body.subscriptionId] });
     const subscriptionRow = subscriptionResult.rows[0];
     if (!subscriptionRow) return json({ error: "El servicio no existe." }, { status: 404 });
@@ -103,7 +107,7 @@ export const POST: APIRoute = async ({ request }) => {
   }
 };
 
-export const DELETE: APIRoute = async ({ request }) => {
+export const DELETE: APIRoute = async ({ request, locals }) => {
   let body: { id?: unknown };
   try {
     body = (await request.json()) as { id?: unknown };
@@ -116,6 +120,9 @@ export const DELETE: APIRoute = async ({ request }) => {
 
   try {
     const database = await getTurso();
+    const member = await getTeamMember(database, locals.userId!);
+    if (!member) return teamMemberRequired();
+    if (!(await canAccessPayment(database, body.id, member))) return json({ error: "El pago no existe." }, { status: 404 });
     const paymentResult = await database.execute({ sql: "SELECT subscription_id, periods FROM payments WHERE id = ?", args: [body.id] });
     const subscriptionId = paymentResult.rows[0]?.subscription_id;
     const periods = Number(paymentResult.rows[0]?.periods ?? 1);

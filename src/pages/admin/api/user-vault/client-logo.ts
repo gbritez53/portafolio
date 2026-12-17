@@ -2,6 +2,7 @@ import type { APIRoute } from "astro";
 import { json, noStore } from "@/lib/api-response";
 import { consumeAttempt } from "@/lib/server/rate-limit";
 import { fetchSiteLogo, LogoError } from "@/lib/server/site-logo";
+import { canAccessClient, clientNotFound, getTeamMember, teamMemberRequired } from "@/lib/server/client-access";
 import { getTurso } from "@/lib/turso";
 
 export const prerender = false;
@@ -11,7 +12,7 @@ const LIMIT_KEY = "logo:global";
 const LIMIT = 30;
 
 // Busca el logo en la web GUARDADA del cliente (nunca en una URL que venga en el body) y lo guarda.
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, locals }) => {
   let body: { id?: unknown };
   try {
     body = await request.json();
@@ -23,12 +24,16 @@ export const POST: APIRoute = async ({ request }) => {
   }
 
   try {
+    const database = await getTurso();
+    const member = await getTeamMember(database, locals.userId!);
+    if (!member) return teamMemberRequired();
+    if (!(await canAccessClient(database, body.id, member))) return clientNotFound();
+
     const limit = await consumeAttempt(LIMIT_KEY, LIMIT);
     if (!limit.allowed) {
       return json({ error: "Demasiadas búsquedas de logos. Espera unos minutos." }, { status: 429, headers: { ...noStore, "Retry-After": String(limit.retryAfterSeconds) } });
     }
 
-    const database = await getTurso();
     const result = await database.execute({ sql: "SELECT website_url FROM clients WHERE id = ?", args: [body.id] });
     const row = result.rows[0];
     if (!row) return json({ error: "El cliente no existe." }, { status: 404 });

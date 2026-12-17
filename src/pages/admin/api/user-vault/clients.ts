@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
 import { json, noStore } from "@/lib/api-response";
 import { ownersFromColumn, ownersToColumn, parseOwners } from "@/lib/client-owner";
+import { canAccessClient, clientNotFound, getTeamMember, ownedBy, teamMemberRequired } from "@/lib/server/client-access";
 import { getTurso, TursoConfigurationError } from "@/lib/turso";
 import type { Client, ClientPayload, Payment, Subscription } from "@/types/client";
 
@@ -83,13 +84,21 @@ function rowToPayment(row: Record<string, unknown>): Payment {
   };
 }
 
-export const GET: APIRoute = async () => {
+// Solo los clientes donde la persona del equipo del usuario figura como responsable (los sin asignar no los ve nadie).
+export const GET: APIRoute = async ({ locals }) => {
   try {
     const database = await getTurso();
+    const member = await getTeamMember(database, locals.userId!);
+    if (!member) return teamMemberRequired();
+
     const [clientsResult, subscriptionsResult, paymentsResult] = await Promise.all([
-      database.execute("SELECT * FROM clients ORDER BY client_name COLLATE NOCASE"),
-      database.execute("SELECT * FROM subscriptions"),
-      database.execute("SELECT * FROM payments ORDER BY paid_at DESC, created_at DESC"),
+      database.execute({ sql: `SELECT * FROM clients WHERE ${ownedBy()} ORDER BY client_name COLLATE NOCASE`, args: [member] }),
+      database.execute({ sql: `SELECT s.* FROM subscriptions s JOIN clients c ON c.id = s.client_id WHERE ${ownedBy("c")}`, args: [member] }),
+      database.execute({
+        sql: `SELECT p.* FROM payments p JOIN subscriptions s ON s.id = p.subscription_id JOIN clients c ON c.id = s.client_id
+          WHERE ${ownedBy("c")} ORDER BY p.paid_at DESC, p.created_at DESC`,
+        args: [member],
+      }),
     ]);
 
     const paymentsBySubscription = new Map<string, Payment[]>();
@@ -130,13 +139,17 @@ async function parsePayload(request: Request) {
   }
 }
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, locals }) => {
   const payload = await parsePayload(request);
   if (!payload) return json({ error: "Datos de cliente no válidos." }, { status: 400 });
-  const owners = parseOwners(payload.owners ?? []) ?? [];
 
   try {
     const database = await getTurso();
+    const member = await getTeamMember(database, locals.userId!);
+    if (!member) return teamMemberRequired();
+    // Quien lo crea siempre queda como responsable: si no, no lo veria nadie o se lo daria a otro sin querer.
+    const owners = parseOwners([...(payload.owners ?? []), member]) ?? [member];
+
     await database.execute({
       sql: "INSERT INTO clients (id, client_name, business_name, website_url, notes, owners) VALUES (?, ?, ?, ?, ?, ?)",
       args: [payload.id, payload.clientName.trim(), payload.businessName.trim(), payload.websiteUrl.trim(), payload.notes.trim(), ownersToColumn(owners)],
@@ -147,22 +160,31 @@ export const POST: APIRoute = async ({ request }) => {
   }
 };
 
-export const PUT: APIRoute = async ({ request }) => {
+export const PUT: APIRoute = async ({ request, locals }) => {
   const payload = await parsePayload(request);
   if (!payload) return json({ error: "Datos de cliente no válidos." }, { status: 400 });
+  const owners = payload.owners === undefined ? null : parseOwners(payload.owners) ?? [];
+  // Sin responsables el cliente no lo veria nadie: se puede pasar a otra persona, pero no dejarlo huerfano.
+  if (owners !== null && owners.length === 0) return json({ error: "El cliente necesita al menos un responsable." }, { status: 400 });
 
   try {
     const database = await getTurso();
+    const member = await getTeamMember(database, locals.userId!);
+    if (!member) return teamMemberRequired();
+    if (!(await canAccessClient(database, payload.id, member))) return clientNotFound();
+
     await database.execute({
       // COALESCE: si no llegan responsables (panel viejo) se conservan los que habia.
       // Si cambia la web, el logo guardado ya no corresponde (SET evalua todo sobre la fila anterior).
+      // El WHERE repite el permiso por si otra persona le quito el cliente entre la comprobacion y el UPDATE.
       sql: `UPDATE clients SET client_name = ?, business_name = ?, website_url = ?, notes = ?, owners = COALESCE(?, owners),
-        logo = CASE WHEN website_url = ? THEN logo ELSE '' END, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+        logo = CASE WHEN website_url = ? THEN logo ELSE '' END, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND ${ownedBy()}`,
       args: [
         payload.clientName.trim(), payload.businessName.trim(), payload.websiteUrl.trim(), payload.notes.trim(),
-        payload.owners === undefined ? null : ownersToColumn(parseOwners(payload.owners) ?? []),
+        owners === null ? null : ownersToColumn(owners),
         payload.websiteUrl.trim(),
         payload.id,
+        member,
       ],
     });
     const [clientResult, subscriptionsResult] = await Promise.all([
@@ -199,7 +221,7 @@ export const PUT: APIRoute = async ({ request }) => {
   }
 };
 
-export const DELETE: APIRoute = async ({ request }) => {
+export const DELETE: APIRoute = async ({ request, locals }) => {
   let body: { id?: unknown };
   try {
     body = (await request.json()) as { id?: unknown };
@@ -212,6 +234,10 @@ export const DELETE: APIRoute = async ({ request }) => {
 
   try {
     const database = await getTurso();
+    const member = await getTeamMember(database, locals.userId!);
+    if (!member) return teamMemberRequired();
+    if (!(await canAccessClient(database, body.id, member))) return clientNotFound();
+
     const subscriptions = await database.execute({ sql: "SELECT id FROM subscriptions WHERE client_id = ?", args: [body.id] });
     const subscriptionIds = subscriptions.rows.map((row) => String(row.id));
     const statements = subscriptionIds.flatMap((subscriptionId) => [

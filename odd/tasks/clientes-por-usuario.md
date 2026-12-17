@@ -1,0 +1,33 @@
+# Clientes por usuario
+
+Objective: each vault user only sees and manages their own clients; Clientes no longer shows everything right after the panel password.
+Branch: `feat/clientes-por-usuario` (from origin/main a129f02) · Delivery: single-pr · Tests: `npm test` (vitest, src/**/*.test.ts).
+
+## Specs
+
+- **S1** — "quiero que la parte de clientes este mejor dentro de cada usuario, cada uno que maneje sus clientes sin que se vea todo apenas entrar al /admin". Clientes sits behind the user vault (`VaultGate`), like Gastos.
+- **S2** — Visibility: "Privado real" — "Clientes pasa a pedir la bóveda como Gastos. El servidor solo devuelve los clientes donde sos responsable (o compartidos con vos). Los demás no llegan ni al navegador."
+- **S3** — Link vault user ↔ team member: "Elegirlo una vez" — "La primera vez que alguien abre Clientes con la bóveda desbloqueada, elige '¿Quién sos?' entre los miembros del equipo. Se guarda en una columna nueva y después ya no se puede cambiar desde el panel. No toca los clientes existentes."
+- **S4** — Unassigned clients: "Nadie los ve".
+- **S5** — (assumption, required by S2) `subscriptions`, `payments` and `client-logo` enforce the same ownership; a client the user does not own answers 404, as if it did not exist.
+- **S6** — (assumption, required by S4) a new client always includes its creator as owner; saving a client with no owners is rejected (it would become invisible). Handing a client to someone else is allowed: it leaves the editor's list.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+| --- | --- | --- | --- | --- |
+| T1 | S2, S3, S4, S5 | inline | pending | — |
+| T2 | S2, S3, S5, S6 | inline | pending | — |
+| T3 | S1, S3, S6 | inline | pending | — |
+
+- T1: `vault_users.team_member` column (unique) + `src/lib/server/client-access.ts` ownership helpers, tested against in-memory libsql.
+- T2: client endpoints move under `/admin/api/user-vault/` (middleware already enforces the vault session) with ownership checks; new `user-vault/team-member` endpoint.
+- T3: ClientsPage behind `VaultGate`, "¿Quién sos?" picker, form keeps at least one owner.
+
+Route evidence: backend and UI are one dependent behavior (UI needs the new endpoints), so no parallel-writer reason; inline. Risk: item 2 (permissions/guards) → independent verifier at the end.
+
+## Log
+
+- **L1** (2026-12-17) — "hola Claude quiero que la parte de clientes este mejor dentro de cada usuario, cada uno que maneje sus clientes sin que se vea todo apenas entrar al /admin"
+- **L2** (2026-12-17) — Answers: Visibilidad = "Privado real (Recommended)"; Vínculo = "Elegirlo una vez (Recommended)"; Sin asignar = "Nadie los ve".
+- **L3** — Mapping: clients are shared today (panel password only); `owners` holds `site.team` ids; `vault_users` has no link to them; `subscriptions`/`payments`/`client-logo` accept any id. `useVaultFinances` also reads `getClients` (already tolerates failure).

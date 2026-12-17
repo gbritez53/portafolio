@@ -4,6 +4,9 @@ import { site, type TeamMember } from "@/config/site";
 
 export const MAX_OWNERS = 10;
 
+/** Codigo del 409 de la API cuando el usuario de la boveda aun no eligio quien es del equipo. */
+export const TEAM_MEMBER_REQUIRED = "team_member_required";
+
 const teamById = new Map(site.team.map((member) => [member.id, member]));
 
 export function teamMembers(): TeamMember[] {
