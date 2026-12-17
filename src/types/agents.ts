@@ -1,0 +1,520 @@
+// Agentes (Dot y futuros): tipos compartidos por el dominio, la API y las interfaces.
+// Identificadores de estado en ingles; las etiquetas en espanol son las que ve la UI.
+// Todos los importes van en centimos enteros de euro.
+
+export type AgentStatus = "pending" | "active" | "suspended";
+export const AGENT_STATUS_LABELS: Record<AgentStatus, string> = {
+  pending: "Pendiente de vincular",
+  active: "Activo",
+  suspended: "Suspendido",
+};
+
+export type OpportunityStatus = "detected" | "analyzed" | "contacted" | "negotiating" | "converted" | "discarded";
+export const OPPORTUNITY_STATUSES: OpportunityStatus[] = ["detected", "analyzed", "contacted", "negotiating", "converted", "discarded"];
+export const OPPORTUNITY_STATUS_LABELS: Record<OpportunityStatus, string> = {
+  detected: "Detectada",
+  analyzed: "Analizada",
+  contacted: "Contactada",
+  negotiating: "En negociación",
+  converted: "Convertida",
+  discarded: "Descartada",
+};
+
+/** Origen: encontrada por el agente o solicitud recibida (formulario, correo...). */
+export type OpportunityOrigin = "found" | "inbound";
+export const OPPORTUNITY_ORIGIN_LABELS: Record<OpportunityOrigin, string> = {
+  found: "Encontrada por el agente",
+  inbound: "Solicitud recibida",
+};
+
+export type Level = "low" | "medium" | "high";
+export const LEVEL_LABELS: Record<Level, string> = { low: "Baja", medium: "Media", high: "Alta" };
+
+export type QuoteStatus =
+  | "draft"
+  | "pending_approval"
+  | "approved"
+  | "changes_requested"
+  | "rejected"
+  | "sent"
+  | "accepted"
+  | "cancelled";
+export const QUOTE_STATUSES: QuoteStatus[] = ["draft", "pending_approval", "approved", "changes_requested", "rejected", "sent", "accepted", "cancelled"];
+export const QUOTE_STATUS_LABELS: Record<QuoteStatus, string> = {
+  draft: "Borrador",
+  pending_approval: "Pendiente de aprobación",
+  approved: "Aprobado",
+  changes_requested: "Cambios solicitados",
+  rejected: "Rechazado",
+  sent: "Enviado",
+  accepted: "Aceptado",
+  cancelled: "Cancelado",
+};
+
+/** Estado de aprobacion calculado por el servidor para la revision actual del presupuesto. */
+export type QuoteApprovalState = "not_required" | "required" | "pending" | "approved" | "changes_requested" | "rejected";
+export const QUOTE_APPROVAL_STATE_LABELS: Record<QuoteApprovalState, string> = {
+  not_required: "No necesita aprobación",
+  required: "Necesita aprobación de Gabriel",
+  pending: "Esperando aprobación",
+  approved: "Aprobado por Gabriel",
+  changes_requested: "Gabriel pidió cambios",
+  rejected: "Rechazado por Gabriel",
+};
+
+export type ApprovalDecision = "approved" | "rejected" | "changes_requested";
+export const APPROVAL_DECISION_LABELS: Record<ApprovalDecision, string> = {
+  approved: "Aprobado",
+  rejected: "Rechazado",
+  changes_requested: "Modificaciones solicitadas",
+};
+
+export type OrderWorkStatus = "pending" | "in_progress" | "ready" | "delivered" | "cancelled";
+export const ORDER_WORK_STATUS_LABELS: Record<OrderWorkStatus, string> = {
+  pending: "Pendiente de empezar",
+  in_progress: "En curso",
+  ready: "Listo para entregar",
+  delivered: "Entregado",
+  cancelled: "Cancelado",
+};
+
+/** Estado del cobro: lo calcula el servidor a partir de los pagos confirmados, nunca lo envia el agente. */
+export type OrderPaymentStatus = "unpaid" | "paid" | "refunded";
+export const ORDER_PAYMENT_STATUS_LABELS: Record<OrderPaymentStatus, string> = {
+  unpaid: "Pendiente de cobro",
+  paid: "Cobrado",
+  refunded: "Devuelto",
+};
+
+export type PaymentKind = "payment" | "refund";
+export type PaymentStatus = "pending" | "confirmed" | "failed";
+export type PaymentProviderId = "manual" | "simulated" | "stripe";
+export const PAYMENT_PROVIDER_LABELS: Record<PaymentProviderId, string> = {
+  manual: "Confirmado manualmente",
+  simulated: "Simulado (solo pruebas locales)",
+  stripe: "Stripe",
+};
+
+export type ActivityActor = "agent" | "owner" | "system";
+export const ACTIVITY_ACTOR_LABELS: Record<ActivityActor, string> = { agent: "Agente", owner: "Gabriel", system: "Sistema" };
+
+/** agent: lo declara el agente (no verificable por el sistema). server: hecho comprobado por el servidor. */
+export type ActivitySource = "agent" | "server";
+export const ACTIVITY_SOURCE_LABELS: Record<ActivitySource, string> = {
+  agent: "Registrado por el agente",
+  server: "Verificado por el servidor",
+};
+
+export type ActivityEntity = "agent" | "session" | "opportunity" | "quote" | "order" | "deliverable" | "payment" | "intervention" | "instruction" | "settings" | "expense";
+
+export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
+  "invitation.created": "Invitación de acceso creada",
+  "invitation.redeemed": "Invitación canjeada",
+  "session.login": "Inicio de sesión",
+  "session.logout": "Cierre de sesión",
+  "agent.created": "Agente registrado",
+  "agent.suspended": "Acceso suspendido",
+  "agent.activated": "Acceso activado",
+  "agent.sessions_revoked": "Sesiones revocadas",
+  "agent.access_reset": "Acceso restablecido",
+  "opportunity.created": "Oportunidad registrada",
+  "opportunity.updated": "Oportunidad actualizada",
+  "quote.created": "Presupuesto creado",
+  "quote.updated": "Presupuesto modificado",
+  "quote.approval_requested": "Aprobación solicitada",
+  "quote.sent": "Presupuesto enviado al cliente",
+  "quote.client_response": "Respuesta del cliente registrada",
+  "quote.accepted": "Aceptación registrada",
+  "quote.cancelled": "Presupuesto cancelado",
+  "order.created": "Pedido creado",
+  "order.progress": "Progreso actualizado",
+  "deliverable.added": "Entregable adjuntado",
+  "order.delivered": "Entrega registrada",
+  "intervention.requested": "Intervención solicitada",
+  "quote.approved": "Presupuesto aprobado por Gabriel",
+  "quote.rejected": "Presupuesto rechazado por Gabriel",
+  "quote.changes_requested": "Gabriel pidió modificaciones",
+  "instruction.created": "Instrucción añadida",
+  "instruction.updated": "Instrucción modificada",
+  "instruction.deactivated": "Instrucción desactivada",
+  "instruction.activated": "Instrucción reactivada",
+  "settings.updated": "Configuración actualizada",
+  "intervention.resolved": "Intervención resuelta",
+  "expense.recorded": "Gasto registrado",
+  "payment.confirmed": "Cobro confirmado",
+  "payment.simulated": "Cobro simulado (solo pruebas locales)",
+  "payment.refunded": "Devolución registrada",
+  "autonomo.draft_prepared": "Borrador de factura preparado",
+  "autonomo.draft_deleted": "Borrador de factura eliminado",
+};
+
+export interface Agent {
+  id: string;
+  handle: string;
+  displayName: string;
+  status: AgentStatus;
+  hasCredential: boolean;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export interface AgentSettings {
+  agentId: string;
+  goalCents: number;
+  approvalThresholdCents: number;
+  currency: "EUR";
+  timezone: "Europe/Madrid";
+  /** IVA en puntos basicos (2100 = 21 %). null: desconocido, no se calculan base ni IVA. */
+  vatRateBps: number | null;
+  version: number;
+  updatedAt: string;
+}
+
+export const DEFAULT_GOAL_CENTS = 6000;
+export const DEFAULT_APPROVAL_THRESHOLD_CENTS = 10000;
+export const AGENT_CURRENCY = "EUR" as const;
+export const AGENT_TIMEZONE = "Europe/Madrid" as const;
+
+export interface Opportunity {
+  id: string;
+  agentId: string;
+  origin: OpportunityOrigin;
+  detectedAt: string;
+  clientAlias: string;
+  channel: string;
+  url: string;
+  description: string;
+  service: string;
+  estimatedCents: number | null;
+  difficulty: Level;
+  priority: Level;
+  status: OpportunityStatus;
+  notes: string;
+  nextFollowUp: string | null;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export interface QuoteItem {
+  description: string;
+  quantity: number;
+  unitCents: number;
+}
+
+/** Contenido relevante: cualquier cambio sube la revision e invalida la aprobacion anterior. */
+export interface QuoteContent {
+  items: QuoteItem[];
+  discountCents: number;
+  scope: string;
+  deliveryDays: number;
+  revisionsIncluded: number;
+}
+
+export interface Quote extends QuoteContent {
+  id: string;
+  agentId: string;
+  opportunityId: string;
+  number: string;
+  clientName: string;
+  subtotalCents: number;
+  totalCents: number;
+  status: QuoteStatus;
+  revision: number;
+  /** Lo calcula el servidor: total acumulado del mismo trabajo >= limite de aprobacion. */
+  approvalRequired: boolean;
+  approvalState: QuoteApprovalState;
+  /** Nota de la ultima decision de Gabriel sobre este presupuesto (cualquier revision). */
+  lastDecision: QuoteApproval | null;
+  clientResponse: string;
+  acceptanceEvidence: string;
+  acceptanceEvidenceUrl: string;
+  sentAt: string | null;
+  acceptedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export interface QuoteApproval {
+  id: string;
+  quoteId: string;
+  revision: number;
+  decision: ApprovalDecision;
+  note: string;
+  createdAt: string;
+}
+
+export interface Deliverable {
+  id: string;
+  orderId: string;
+  name: string;
+  reference: string;
+  createdAt: string;
+}
+
+export interface Order {
+  id: string;
+  agentId: string;
+  quoteId: string;
+  opportunityId: string;
+  code: string;
+  clientName: string;
+  service: string;
+  amountCents: number;
+  paymentStatus: OrderPaymentStatus;
+  /** true si el cobro que lo desbloquea es simulado (no cuenta como ingreso real). */
+  paymentSimulated: boolean;
+  workStatus: OrderWorkStatus;
+  progressPercent: number;
+  progressNote: string;
+  dueOn: string | null;
+  revisionsIncluded: number;
+  revisionsUsed: number;
+  deliveryNote: string;
+  deliveredAt: string | null;
+  deliverables: Deliverable[];
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export interface AgentPayment {
+  id: string;
+  orderId: string;
+  agentId: string;
+  provider: PaymentProviderId;
+  providerRef: string;
+  kind: PaymentKind;
+  amountCents: number;
+  commissionCents: number;
+  status: PaymentStatus;
+  simulated: boolean;
+  note: string;
+  confirmedAt: string | null;
+  createdAt: string;
+}
+
+export interface AgentExpense {
+  id: string;
+  agentId: string;
+  orderId: string | null;
+  description: string;
+  amountCents: number;
+  simulated: boolean;
+  incurredOn: string;
+  createdAt: string;
+}
+
+export interface AgentActivity {
+  id: string;
+  agentId: string;
+  actor: ActivityActor;
+  source: ActivitySource;
+  action: string;
+  entityType: ActivityEntity;
+  entityId: string | null;
+  result: string;
+  summary: string;
+  evidenceText: string;
+  evidenceUrl: string;
+  createdAt: string;
+}
+
+export interface AgentInstruction {
+  id: string;
+  agentId: string;
+  body: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+  version: number;
+}
+
+export type InterventionStatus = "open" | "resolved";
+export const INTERVENTION_STATUS_LABELS: Record<InterventionStatus, string> = { open: "Abierta", resolved: "Resuelta" };
+export type InterventionUrgency = "normal" | "high";
+export const INTERVENTION_URGENCY_LABELS: Record<InterventionUrgency, string> = { normal: "Normal", high: "Urgente" };
+
+export interface AgentIntervention {
+  id: string;
+  agentId: string;
+  entityType: ActivityEntity | null;
+  entityId: string | null;
+  message: string;
+  urgency: InterventionUrgency;
+  status: InterventionStatus;
+  resolution: string;
+  resolvedAt: string | null;
+  createdAt: string;
+  version: number;
+}
+
+export interface AgentMetrics {
+  goalCents: number;
+  /** Cobros reales confirmados menos devoluciones (simulated = 0). */
+  collectedCents: number;
+  /** 0..100, null si no hay objetivo. */
+  progressPercent: number | null;
+  /** null: IVA desconocido, no se inventan importes fiscales. */
+  taxBaseCents: number | null;
+  vatCents: number | null;
+  commissionsCents: number;
+  expensesCents: number;
+  marginCents: number;
+  pendingIncomeCents: number;
+  quotesSent: number;
+  salesClosed: number;
+  jobsInProgress: number;
+  jobsDelivered: number;
+  /** 0..1, null si todavia no se envio ningun presupuesto. */
+  conversionRate: number | null;
+  simulated: { collectedCents: number; payments: number };
+}
+
+/** Lo que el agente puede y no puede hacer (visible en /dot y en la configuracion del panel). */
+export const AGENT_PERMISSIONS: { allowed: string[]; denied: string[] } = {
+  allowed: [
+    "Registrar y actualizar sus oportunidades.",
+    "Crear y modificar sus presupuestos.",
+    "Solicitar la aprobación de Gabriel.",
+    "Registrar contactos, respuestas de clientes y aceptaciones con evidencia.",
+    "Crear pedidos desde presupuestos aceptados y actualizar su progreso.",
+    "Adjuntar referencias de entregables y registrar entregas de pedidos cobrados.",
+    "Solicitar la intervención de Gabriel.",
+    "Consultar su misión, sus métricas, sus instrucciones y su propio historial.",
+  ],
+  denied: [
+    "Entrar en /admin ni usar la bóveda.",
+    "Aprobar sus propios presupuestos.",
+    "Confirmar pagos.",
+    "Cambiar el objetivo, el límite de aprobación ni otras configuraciones.",
+    "Emitir facturas oficiales.",
+    "Consultar operaciones de otros agentes.",
+    "Modificar o borrar el historial de actividad.",
+  ],
+};
+
+// Panel del propietario (/admin/api/user-vault/agents/*): respuestas calculadas siempre por el servidor.
+
+/** Aviso fijo de todo bloque simulado: nunca se mezcla con los importes reales. */
+export const SIMULATED_LABEL = "Datos simulados (solo pruebas locales): no cuentan como ingresos reales.";
+
+/** Aviso de la configuracion de acceso. */
+export const AGENT_ACCESS_NOTE = "Estos controles afectan al acceso al panel y no controlan directamente el agente de ChatGPT.";
+
+export interface SimulatedSummary {
+  label: string;
+  collectedCents: number;
+  payments: number;
+}
+
+export interface AgentOverview extends Agent {
+  lastActivityAt: string | null;
+  lastSeenAt: string | null;
+  activeSessions: number;
+  settings: AgentSettings;
+  metrics: AgentMetrics;
+}
+
+export interface OwnerOverview {
+  agents: AgentOverview[];
+  /** Solo datos reales (simulated = 0) de todos los agentes; el objetivo es la suma de sus objetivos. */
+  totals: AgentMetrics;
+  simulated: SimulatedSummary;
+  pending: { approvals: number; interventions: number };
+  recentActivity: AgentActivity[];
+}
+
+/** Presupuesto con su historial de decisiones (todas las revisiones) y de cambios (actividad). */
+export interface OwnerQuote extends Quote {
+  approvals: QuoteApproval[];
+  history: AgentActivity[];
+}
+
+/** Pedido con sus cobros/devoluciones y su historial. Las entregas son `deliverables` + `deliveredAt`. */
+export interface OwnerOrder extends Order {
+  payments: AgentPayment[];
+  history: AgentActivity[];
+}
+
+export type BillingStatus = "not_collected" | "ready_for_draft" | "draft_prepared";
+export const BILLING_STATUS_LABELS: Record<BillingStatus, string> = {
+  not_collected: "Sin cobro confirmado",
+  ready_for_draft: "Pendiente de preparar borrador",
+  draft_prepared: "Borrador preparado",
+};
+
+export interface AgentSale {
+  orderId: string;
+  orderCode: string;
+  agentId: string;
+  agentName: string;
+  quoteId: string;
+  quoteNumber: string;
+  clientName: string;
+  service: string;
+  amountCents: number;
+  paymentStatus: OrderPaymentStatus;
+  /** true: solo lo cubren cobros simulados (pruebas locales). */
+  simulated: boolean;
+  paidAt: string | null;
+  /** Cobros confirmados menos devoluciones de esta venta (de su misma clase: reales o simulados). */
+  collectedCents: number;
+  /** null salvo que el tipo de IVA del agente este configurado: no se inventan importes fiscales. */
+  taxBaseCents: number | null;
+  vatCents: number | null;
+  commissionsCents: number;
+  expensesCents: number;
+  marginCents: number;
+  billingStatus: BillingStatus;
+  /** Borrador privado del propietario (Autonomo) vinculado a esta venta. */
+  draftId: string | null;
+}
+
+export interface SalesTotals {
+  collectedCents: number;
+  taxBaseCents: number | null;
+  vatCents: number | null;
+  commissionsCents: number;
+  expensesCents: number;
+  marginCents: number;
+}
+
+export interface SalesReport {
+  real: { totals: SalesTotals; sales: AgentSale[] };
+  simulated: { label: string; totals: SalesTotals; sales: AgentSale[] };
+  note: string;
+}
+
+export type IntegrationState = "local_only" | "disabled" | "not_configured" | "not_connected";
+export const INTEGRATION_STATE_LABELS: Record<IntegrationState, string> = {
+  local_only: "Solo pruebas locales",
+  disabled: "Desactivado en producción",
+  not_configured: "No configurado",
+  not_connected: "No conectado",
+};
+
+export interface IntegrationStatus {
+  id: "simulated_payments" | "stripe" | "email" | "contact_form" | "file_storage";
+  name: string;
+  status: IntegrationState;
+  statusLabel: string;
+  description: string;
+}
+
+/** Borradores privados de Autonomo: cifrados en el navegador con la DEK; el servidor nunca los descifra. */
+export type AutonomoDraftSourceKind = "agent_order";
+export const AUTONOMO_DRAFT_SOURCE_KINDS: AutonomoDraftSourceKind[] = ["agent_order"];
+
+export interface AutonomoInvoiceDraftRecord {
+  id: string;
+  sourceKind: AutonomoDraftSourceKind;
+  sourceId: string;
+  payload: string;
+  payloadIv: string;
+  payloadVersion: number;
+  createdAt: string;
+  updatedAt: string;
+}
