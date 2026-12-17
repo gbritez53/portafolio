@@ -57,7 +57,7 @@ Section numbers refer to the verbatim request in L1. Quoted fragments are the us
 | T2 | S4, S6–S9, S11 | delegated (writer, context backstop; after T1) | done (RED: scenario modules missing; mutation checks 2/1/1/1 fail) | see L5 |
 | T3 | S3, S4, S10 | delegated (writer, parallel with T4/T5) | pending | — |
 | T4 | S5, S10 | delegated (writer, parallel with T3/T5) | pending | — |
-| T5 | S8, S10 | delegated (writer, parallel with T3/T4) | pending | — |
+| T5 | S8, S10 | delegated (writer, parallel with T3/T4) | done (RED: draft-blob missing → 9 tests GREEN) | a16dc0e |
 | T6 | all | delegated (independent verifier, Risk items 1–2) | pending | — |
 
 - **T1**: types + pure domain rules (tests first), agent tables in `turso.ts`, agent auth (invitation, credential, session), middleware branch, `/api/agent/*` Dot API, and the API contract in `odd/tasks/agentes-api.md`.
@@ -102,3 +102,4 @@ Route evidence: the parent context is past the long-session backstop, so T1 and 
     - `payments/record.ts` lacks direct unit tests (it is covered by the scenario).
     - Drafts DELETE/POST response detail (autonomo-drafts.ts:106-109).
 - **L7** — T3/T4/T5 UI writers launched in parallel (disjoint surfaces). They were interrupted by a usage limit before writing anything and were resumed.
+- **L8** — T5 done (a16dc0e, medium/under_budget). Autónomo header button "Ventas de agentes"; draft blob v1 with AAD `aut-draft:v1`; drafts never reach `autonomo.invoices`/taxes (a test pins `quarterlyVat`/`quarterly130`). Gaps: `GET sales` lacks the goal (no €60 bar in Autónomo); drafts cannot be edited (delete and prepare again); the client type defaults to "Particular".
