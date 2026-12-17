@@ -85,3 +85,20 @@ Route evidence: the parent context is past the long-session backstop, so T1 and 
 - **L5** — T2 done: owner API (15 routes, `AGENTS_OWNER_USER_ID` + `safeEqual`, 403 if unset), payments port (manual, plus a simulated provider denied in PROD and a Stripe stub), `autonomo_invoice_drafts` + endpoint, §11 scenario test (26 tests). Parent spot check: 43 files / 351 tests, tsc 0.
   - Writer deviations: overview sums the agents' goals; drafts are allowed on simulated-paid orders (flagged simulated); payment/draft activity rows are visible to Dot (existence only); optional `vatRateBps` setting.
   - Open: Dot sees the "borrador preparado" activity row; global vs per-agent goal.
+- **L6** — History split into work units: ab992fc domain, 61c3b97 schema + data layer, aadf2cd auth boundary, 77cb92f Dot API (+ verifier regression probes), 3c56272 owner API + payments + drafts, bd8f7fc scenario + contract.
+  - Assessment per slice: ab992fc and 61c3b97 medium/under_budget; aadf2cd high; 77cb92f medium/under_budget; 3c56272 high; bd8f7fc medium/under_budget. Medium slices were covered by the T1 independent verifier and the T2 tests.
+  - RDD reviews (user granted both), each run on a detached worktree of its commit with base = its parent:
+    - aadf2cd: lenses risk/resilience/reliability, lineage review-81f38b195528b402. Approved and acknowledged (authority burned).
+    - 3c56272: lenses risk/reliability, lineage review-5c565e3e2f139ae5. Approved and acknowledged.
+  - Non-blocking advisories (follow-ups):
+    - `agent:global` login limit lets anyone lock Dot out (session.ts:35-40; same design as `panel:global`).
+    - Guard turns DB errors into 503 without logging.
+    - Login is not atomic: session delete/create/reset are separate.
+    - Cache-control header not asserted in tests.
+    - Duplicated middleware harness in tests.
+    - Redeem race untested inside auth.test (it is covered by t1-regression).
+    - Drafts allowed for simulated-paid orders.
+    - Simulated sale billing status.
+    - `payments/record.ts` lacks direct unit tests (it is covered by the scenario).
+    - Drafts DELETE/POST response detail (autonomo-drafts.ts:106-109).
+- **L7** — T3/T4/T5 UI writers launched in parallel (disjoint surfaces). They were interrupted by a usage limit before writing anything and were resumed.
