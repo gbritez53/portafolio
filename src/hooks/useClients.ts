@@ -7,6 +7,7 @@ import {
   deleteSubscription as deleteSubscriptionRequest,
   fetchClientLogo,
   getClients,
+  needsTeamMember,
   registerPayment as registerPaymentRequest,
   updateClient as updateClientRequest,
   updateSubscription as updateSubscriptionRequest,
@@ -25,7 +26,17 @@ function replaceSubscription(clients: Client[], subscription: Subscription): Cli
   });
 }
 
-export function useClients(enabled: boolean) {
+/**
+ * Clientes del usuario de la boveda. `teamMember` es quien es del equipo: si guarda un cliente
+ * donde ya no figura (se lo paso a otra persona), sale de la lista. `onSessionError` recibe los
+ * errores para que un 401 bloquee la boveda; `onTeamMemberMissing` cuando el servidor pide elegirlo.
+ */
+export function useClients(
+  enabled: boolean,
+  teamMember: string,
+  onSessionError: (reason: unknown) => void,
+  onTeamMemberMissing: () => void,
+) {
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(false);
   const [ready, setReady] = useState(false);
@@ -40,11 +51,13 @@ export function useClients(enabled: boolean) {
       setReady(true);
     } catch (reason) {
       if (signal?.aborted) return;
+      if (needsTeamMember(reason)) return onTeamMemberMissing();
+      onSessionError(reason);
       setError(reason instanceof Error ? reason.message : "No se pudieron cargar los clientes.");
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [enabled]);
+  }, [enabled, onSessionError, onTeamMemberMissing]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -66,9 +79,11 @@ export function useClients(enabled: boolean) {
 
   const update = useCallback(async (id: string, draft: ClientDraft) => {
     const client = await updateClientRequest({ id, ...draft, websiteUrl: normalizeUrl(draft.websiteUrl) });
-    setClients((current) => current.map((item) => item.id === client.id ? { ...client, subscriptions: item.subscriptions } : item));
+    setClients((current) => client.owners.includes(teamMember)
+      ? current.map((item) => item.id === client.id ? { ...client, subscriptions: item.subscriptions } : item)
+      : current.filter((item) => item.id !== client.id));
     return client;
-  }, []);
+  }, [teamMember]);
 
   const refreshLogo = useCallback(async (id: string) => {
     const logo = await fetchClientLogo(id);

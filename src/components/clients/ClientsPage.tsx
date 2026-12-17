@@ -8,10 +8,13 @@ import { DeleteClientDialog } from "@/components/clients/DeleteClientDialog";
 import { DeleteSubscriptionDialog } from "@/components/clients/DeleteSubscriptionDialog";
 import { RegisterPaymentDialog } from "@/components/clients/RegisterPaymentDialog";
 import { SubscriptionForm } from "@/components/clients/SubscriptionForm";
+import { TeamMemberGate } from "@/components/clients/TeamMemberGate";
 import { Toast } from "@/components/passwords/Toast";
+import { VaultGate } from "@/components/vault/VaultGate";
 import { computeClientAggregateStatus, totalPaidAcrossClients } from "@/lib/client-status";
 import { useClients } from "@/hooks/useClients";
 import { ownerDescription } from "@/lib/client-owner";
+import type { UserVaultAccess } from "@/hooks/useUserVault";
 import type { Client, ClientDraft, PaymentDraft, Subscription, SubscriptionDraft } from "@/types/client";
 
 function normalizeSearch(value: string): string {
@@ -22,8 +25,37 @@ function normalizeSearch(value: string): string {
     .trim();
 }
 
-export function ClientsPage({ active }: { active: boolean }) {
-  const clientsState = useClients(active);
+// Cada usuario ve solo sus clientes: primero desbloquea su boveda y despues (una vez) dice quien es del equipo.
+export function ClientsPage({ userVault, active }: { userVault: UserVaultAccess; active: boolean }) {
+  return (
+    <VaultGate userVault={userVault} section="Clientes">
+      {(switchUser) => userVault.active && (
+        <TeamMemberGate key={userVault.active.id} onSessionError={userVault.handleSessionError}>
+          {(teamMember, resetTeamMember) => (
+            <ClientsWorkspace
+              active={active}
+              teamMember={teamMember}
+              onSessionError={userVault.handleSessionError}
+              onTeamMemberMissing={resetTeamMember}
+              onSwitchUser={switchUser}
+            />
+          )}
+        </TeamMemberGate>
+      )}
+    </VaultGate>
+  );
+}
+
+interface ClientsWorkspaceProps {
+  active: boolean;
+  teamMember: string;
+  onSessionError: (reason: unknown) => void;
+  onTeamMemberMissing: () => void;
+  onSwitchUser: () => void;
+}
+
+function ClientsWorkspace({ active, teamMember, onSessionError, onTeamMemberMissing, onSwitchUser }: ClientsWorkspaceProps) {
+  const clientsState = useClients(active, teamMember, onSessionError, onTeamMemberMissing);
   const [search, setSearch] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
@@ -92,9 +124,11 @@ export function ClientsPage({ active }: { active: boolean }) {
 
   const saveClient = async (draft: ClientDraft) => {
     const saved = editingClient ? await clientsState.update(editingClient.id, draft) : await clientsState.create(draft);
-    showToast(editingClient ? "Cliente actualizado" : "Cliente creado");
+    // Si ya no figura como responsable, el cliente salio de su lista (useClients lo quita).
+    const handedOver = !saved.owners.includes(teamMember);
+    showToast(handedOver ? "Cliente traspasado" : editingClient ? "Cliente actualizado" : "Cliente creado");
     // Web nueva o sin logo: se busca en segundo plano; si falla, queda el boton de la ficha.
-    if (saved.websiteUrl && !saved.logo) void clientsState.refreshLogo(saved.id).catch(() => {});
+    if (!handedOver && saved.websiteUrl && !saved.logo) void clientsState.refreshLogo(saved.id).catch(() => {});
     setFormOpen(false);
     setEditingClient(null);
   };
@@ -168,6 +202,7 @@ export function ClientsPage({ active }: { active: boolean }) {
           <ClientForm
             key={editingClient?.id ?? "new-client"}
             client={editingClient ?? undefined}
+            currentMember={teamMember}
             onSave={saveClient}
             onCancel={() => {
               setFormOpen(false);
@@ -203,7 +238,7 @@ export function ClientsPage({ active }: { active: boolean }) {
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <ClientsHeader overdueCount={counts.overdueCount} upcomingCount={counts.upcomingCount} totalPaid={totalPaid} onCreate={openCreate} />
+      <ClientsHeader overdueCount={counts.overdueCount} upcomingCount={counts.upcomingCount} totalPaid={totalPaid} onCreate={openCreate} onSwitchUser={onSwitchUser} />
       <ClientSearch value={search} onChange={setSearch} resultCount={visibleClients.length} />
 
       {clientsState.error && (
@@ -222,6 +257,7 @@ export function ClientsPage({ active }: { active: boolean }) {
         <ClientForm
           key={editingClient?.id ?? "new-client"}
           client={editingClient ?? undefined}
+          currentMember={teamMember}
           onSave={saveClient}
           onCancel={() => {
             setFormOpen(false);

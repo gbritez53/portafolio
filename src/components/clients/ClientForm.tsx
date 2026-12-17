@@ -7,24 +7,27 @@ import type { Client, ClientDraft } from "@/types/client";
 const inputClass = "min-h-12 w-full rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-4 text-sm font-bold text-[var(--ink)] outline-none transition placeholder:font-medium placeholder:text-[var(--muted)] focus:border-[var(--line-strong)] focus:ring-3 focus:ring-[#c9f568]/35";
 const labelClass = "mb-2 block text-xs font-extrabold uppercase tracking-[0.12em] text-[var(--ink)]";
 
-function draftFromClient(client?: Client): ClientDraft {
+function draftFromClient(currentMember: string, client?: Client): ClientDraft {
   return {
     clientName: client?.clientName ?? "",
     businessName: client?.businessName ?? "",
     websiteUrl: client?.websiteUrl ?? "",
     notes: client?.notes ?? "",
-    owners: client?.owners ?? [],
+    // Un cliente nuevo arranca siendo de quien lo crea (la API lo exige igual).
+    owners: client?.owners ?? [currentMember],
   };
 }
 
 interface ClientFormProps {
   client?: Client;
+  /** Persona del equipo del usuario: solo ve los clientes donde figura. */
+  currentMember: string;
   onSave: (draft: ClientDraft) => Promise<void>;
   onCancel: () => void;
 }
 
-export function ClientForm({ client, onSave, onCancel }: ClientFormProps) {
-  const [draft, setDraft] = useState<ClientDraft>(() => draftFromClient(client));
+export function ClientForm({ client, currentMember, onSave, onCancel }: ClientFormProps) {
+  const [draft, setDraft] = useState<ClientDraft>(() => draftFromClient(currentMember, client));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -45,6 +48,8 @@ export function ClientForm({ client, onSave, onCancel }: ClientFormProps) {
     setError("");
 
     if (!draft.clientName.trim()) return setError("El nombre del cliente es obligatorio.");
+    // Sin responsables no lo veria nadie.
+    if (draft.owners.length === 0) return setError("Elige al menos un responsable.");
 
     setSubmitting(true);
     try {
@@ -107,8 +112,11 @@ export function ClientForm({ client, onSave, onCancel }: ClientFormProps) {
               })}
             </div>
             <p className="mt-2 text-xs font-semibold text-[var(--muted)]">
-              {draft.owners.length === 0 ? "Sin asignar." : draft.owners.length === 1 ? "Cliente de una sola persona." : "Cliente compartido."}
+              {draft.owners.length === 0 ? "Elige al menos un responsable." : draft.owners.length === 1 ? "Cliente de una sola persona." : "Cliente compartido."}
             </p>
+            {draft.owners.length > 0 && !draft.owners.includes(currentMember) && (
+              <p className="mt-1 text-xs font-bold text-[var(--danger-text)]">Si te quitas, dejarás de ver este cliente.</p>
+            )}
           </fieldset>
 
           <label className="block">

@@ -40,7 +40,7 @@ export function Dashboard() {
 
 function UnlockedDashboard({ onLock }: { onLock: PanelSession["lock"] }) {
   const [activeSection, setActiveSection] = useState<AppSection>("clients");
-  // Una sola boveda para todo el panel: la usan Contraseñas, Gastos y Autónomo.
+  // Una sola boveda para todo el panel: la usan Clientes, Contraseñas, Gastos y Autónomo.
   const userVault = useUserVault();
 
   useEffect(() => {
@@ -62,7 +62,7 @@ function UnlockedDashboard({ onLock }: { onLock: PanelSession["lock"] }) {
         <SectionSwitcher activeSection={activeSection} onChange={setActiveSection} />
 
         <div className={activeSection === "clients" ? "block" : "hidden"}>
-          <ClientsPage active={activeSection === "clients"} />
+          <ClientsPage userVault={userVault} active={activeSection === "clients"} />
         </div>
         <div className={activeSection === "passwords" ? "block" : "hidden"}>
           <PasswordsPage userVault={userVault} />

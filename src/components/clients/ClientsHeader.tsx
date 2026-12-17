@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Plus, Users } from "lucide-react";
 import { formatAmountParts } from "@/lib/client-status";
 
 interface ClientsHeaderProps {
@@ -6,9 +6,11 @@ interface ClientsHeaderProps {
   upcomingCount: number;
   totalPaid: number;
   onCreate: () => void;
+  /** Bloquea la boveda y vuelve al selector de usuario. */
+  onSwitchUser: () => void;
 }
 
-export function ClientsHeader({ overdueCount, upcomingCount, totalPaid, onCreate }: ClientsHeaderProps) {
+export function ClientsHeader({ overdueCount, upcomingCount, totalPaid, onCreate, onSwitchUser }: ClientsHeaderProps) {
   const total = formatAmountParts(totalPaid);
 
   return (
@@ -26,10 +28,16 @@ export function ClientsHeader({ overdueCount, upcomingCount, totalPaid, onCreate
               </p>
             )}
           </div>
-          <button type="button" onClick={onCreate} className="inline-flex min-h-10 w-fit items-center gap-2 rounded-full bg-[#171917] px-3.5 text-xs font-extrabold text-white shadow-[0_6px_16px_rgba(23,25,23,0.25)] transition hover:bg-[#2f322c] active:scale-[0.98] sm:text-sm">
-            <Plus aria-hidden="true" className="size-4" strokeWidth={2.8} />
-            Nuevo cliente
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={onCreate} className="inline-flex min-h-10 w-fit items-center gap-2 rounded-full bg-[#171917] px-3.5 text-xs font-extrabold text-white shadow-[0_6px_16px_rgba(23,25,23,0.25)] transition hover:bg-[#2f322c] active:scale-[0.98] sm:text-sm">
+              <Plus aria-hidden="true" className="size-4" strokeWidth={2.8} />
+              Nuevo cliente
+            </button>
+            <button type="button" onClick={onSwitchUser} className="inline-flex min-h-10 w-fit items-center gap-2 rounded-full border border-[#171917]/20 bg-white/30 px-3.5 text-xs font-bold text-[#171917] transition hover:bg-white/50 active:scale-[0.98] sm:text-sm">
+              <Users aria-hidden="true" className="size-4" />
+              Cambiar de usuario
+            </button>
+          </div>
         </div>
 
         {totalPaid > 0 && (
