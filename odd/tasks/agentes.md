@@ -55,10 +55,10 @@ Section numbers refer to the verbatim request in L1. Quoted fragments are the us
 | T0 | S1 | inline + explorer (map) | done | — |
 | T1 | S2, S3, S5–S7, S9, S11–S12 | delegated (writer, context backstop) | done (RED: 3 domain files missing → GREEN; 84 tests) | see L3 |
 | T2 | S4, S6–S9, S11 | delegated (writer, context backstop; after T1) | done (RED: scenario modules missing; mutation checks 2/1/1/1 fail) | see L5 |
-| T3 | S3, S4, S10 | delegated (writer, parallel with T4/T5) | pending | — |
+| T3 | S3, S4, S10 | delegated (writer, parallel with T4/T5) | done (RED: helpers missing → 41 tests GREEN) | cf37deb, 84af238, bd31e8d |
 | T4 | S5, S10 | delegated (writer, parallel with T3/T5) | done (RED: format/rules missing → 19 tests GREEN) | 567ef83 |
 | T5 | S8, S10 | delegated (writer, parallel with T3/T4) | done (RED: draft-blob missing → 9 tests GREEN) | a16dc0e |
-| T6 | all | delegated (independent verifier, Risk items 1–2) | pending | — |
+| T6 | all | delegated (independent verifier, Risk items 1–2) | done (no blockers; S1–S12 PASS) | 1633e97 |
 
 - **T1**: types + pure domain rules (tests first), agent tables in `turso.ts`, agent auth (invitation, credential, session), middleware branch, `/api/agent/*` Dot API, and the API contract in `odd/tasks/agentes-api.md`.
 - **T2**: owner API `/admin/api/user-vault/agents/*`, payments port + simulated provider, sales endpoint, `autonomo_invoice_drafts` table + endpoint, and the end-to-end §11 scenario test over the handlers.
@@ -104,3 +104,15 @@ Route evidence: the parent context is past the long-session backstop, so T1 and 
 - **L7** — T3/T4/T5 UI writers launched in parallel (disjoint surfaces). They were interrupted by a usage limit before writing anything and were resumed.
 - **L8** — T5 done (a16dc0e, medium/under_budget). Autónomo header button "Ventas de agentes"; draft blob v1 with AAD `aut-draft:v1`; drafts never reach `autonomo.invoices`/taxes (a test pins `quarterlyVat`/`quarterly130`). Gaps: `GET sales` lacks the goal (no €60 bar in Autónomo); drafts cannot be edited (delete and prepare again); the client type defaults to "Particular".
 - **L9** — T4 done (567ef83, medium/under_budget, 2291 lines). `/dot` uses its own `DotLayout.astro` (a copy of Layout with noindex and no-referrer, because Layout has no head slot). Stable ids on every form; sending, accepting and delivering stay disabled while approval or payment is missing; no secrets in the URL or storage (only the existing theme preference). Activity-label tests were written after their helpers.
+- **L10** — T3 done: cf37deb (client, hook, helpers; high → RDD granted, lenses risk/reliability, approved and acknowledged) and 84af238 (views + six-section switcher; medium/under_budget).
+  - Switcher change: between 640 and 1024 px the icon and label are stacked.
+  - Review advisories on the hook (effect identity, loading stuck) were fixed in bd31e8d.
+- **L11** — T6 final verifier: no blockers, S1–S12 PASS, the full suite passes (52/420). The tsc sitemap error it saw is baseline (TS7006) and does not appear locally after `astro sync`.
+  - Advisory 1 (Dot could read the owner's free-text payment note in activity) was fixed in 1633e97: a RED probe, then the note was removed from the summary. Its probes are committed as `owner-regression.test.ts`.
+  - RDD review of 1633e97+bd31e8d: user granted, approved and acknowledged.
+  - Remaining advisories (follow-ups):
+    - A simulated payment blocks a later real payment on the same order (local testing only).
+    - Commissions survive a full refund.
+    - There are no rendering tests for SectionSwitcher/Dashboard.
+    - The UI was not checked visually (no build or dev server allowed).
+- **L12** — `.env.example` documents `AGENTS_OWNER_USER_ID`. Final: npm test 53 files / 426 tests, tsc 0. Nothing pushed. Next: user decisions on the follow-ups; visual check with `npm run dev`.
