@@ -8,7 +8,6 @@ import { DeleteClientDialog } from "@/components/clients/DeleteClientDialog";
 import { DeleteSubscriptionDialog } from "@/components/clients/DeleteSubscriptionDialog";
 import { RegisterPaymentDialog } from "@/components/clients/RegisterPaymentDialog";
 import { SubscriptionForm } from "@/components/clients/SubscriptionForm";
-import { TeamMemberGate } from "@/components/clients/TeamMemberGate";
 import { Toast } from "@/components/passwords/Toast";
 import { VaultGate } from "@/components/vault/VaultGate";
 import { computeClientAggregateStatus, totalPaidAcrossClients } from "@/lib/client-status";
@@ -25,22 +24,23 @@ function normalizeSearch(value: string): string {
     .trim();
 }
 
-// Cada usuario ve solo sus clientes: primero desbloquea su boveda y despues (una vez) dice quien es del equipo.
+// Cada usuario ve solo sus clientes. VaultGate ya pidio la boveda y, la primera vez, quien es del equipo.
 export function ClientsPage({ userVault, active }: { userVault: UserVaultAccess; active: boolean }) {
+  const { teamMember, refreshUsers } = userVault;
+  // Si el servidor dice que falta la persona (409), se recarga la lista y VaultGate vuelve a preguntar.
+  const onTeamMemberMissing = useCallback(() => void refreshUsers(), [refreshUsers]);
+
   return (
     <VaultGate userVault={userVault} section="Clientes">
-      {(switchUser) => userVault.active && (
-        <TeamMemberGate key={userVault.active.id} onSessionError={userVault.handleSessionError}>
-          {(teamMember, resetTeamMember) => (
-            <ClientsWorkspace
-              active={active}
-              teamMember={teamMember}
-              onSessionError={userVault.handleSessionError}
-              onTeamMemberMissing={resetTeamMember}
-              onSwitchUser={switchUser}
-            />
-          )}
-        </TeamMemberGate>
+      {(switchUser) => userVault.active && teamMember && (
+        <ClientsWorkspace
+          key={userVault.active.id}
+          active={active}
+          teamMember={teamMember}
+          onSessionError={userVault.handleSessionError}
+          onTeamMemberMissing={onTeamMemberMissing}
+          onSwitchUser={switchUser}
+        />
       )}
     </VaultGate>
   );

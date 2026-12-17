@@ -20,6 +20,8 @@ export interface VaultUserSummary {
   id: string;
   name: string;
   status: "pending" | "active";
+  /** Persona del equipo (id de site.team) elegida una vez al desbloquear; null si todavia no eligio. */
+  teamMember: string | null;
   hasPasskey: boolean;
 }
 
@@ -98,6 +100,10 @@ export const recoveryUnlock = (userId: string, authToken: string) =>
   request<{ userId: string; wrapper: WrapperDto }>("recovery/unlock", send("POST", { userId, authToken }));
 
 export const lockVaultSession = () => request<{ ok: true }>("user-vault/session", { method: "DELETE" });
+
+/** Une el usuario de la boveda con su persona del equipo. Solo una vez: despues responde 409. */
+export const claimTeamMember = (teamMember: string) =>
+  request<{ teamMember: string }>("user-vault/team-member", send("POST", { teamMember }));
 
 export const listVaultCredentials = (signal?: AbortSignal) =>
   request<{ credentials: StoredCredential[] }>("user-vault/credentials", { signal }).then((r) => r.credentials);

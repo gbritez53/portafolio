@@ -5,6 +5,7 @@ import { ownerDescription, ownerLabel, ownerMembers } from "@/lib/client-owner";
 const sizes = {
   sm: "size-6 text-[10px]",
   md: "size-8 text-xs",
+  lg: "size-11 text-sm",
 };
 
 type AvatarSize = keyof typeof sizes;

@@ -26,27 +26,6 @@ async function responseError(response: Response): Promise<ClientApiError> {
   }
 }
 
-export interface TeamMemberState {
-  teamMember: string | null;
-  /** Personas del equipo que ya eligio algun usuario. */
-  taken: string[];
-}
-
-export async function getTeamMemberState(signal?: AbortSignal): Promise<TeamMemberState> {
-  const response = await fetch(withBase("/api/user-vault/team-member"), { cache: "no-store", signal });
-  if (!response.ok) throw await responseError(response);
-  return (await response.json()) as TeamMemberState;
-}
-
-export async function claimTeamMember(teamMember: string): Promise<void> {
-  const response = await fetch(withBase("/api/user-vault/team-member"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ teamMember }),
-  });
-  if (!response.ok) throw await responseError(response);
-}
-
 export async function getClients(signal?: AbortSignal): Promise<Client[]> {
   const response = await fetch(withBase("/api/user-vault/clients"), { cache: "no-store", signal });
   if (!response.ok) throw await responseError(response);

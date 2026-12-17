@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
+import { LoaderCircle } from "lucide-react";
 import { PasskeyEnroll } from "@/components/vault/PasskeyEnroll";
+import { TeamMemberPicker } from "@/components/vault/TeamMemberPicker";
 import { UnlockScreen } from "@/components/vault/UnlockScreen";
 import { UserPicker } from "@/components/vault/UserPicker";
 import type { ActiveVaultUser, UserVaultAccess } from "@/hooks/useUserVault";
@@ -47,7 +49,25 @@ export function VaultGate({ userVault, section, children }: VaultGateProps) {
     );
   }
 
-  if (userVault.status === "unlocked") return <>{children(switchUser)}</>;
+  if (userVault.status === "unlocked") {
+    // Una sola vez por usuario: al desbloquear se pregunta quien es del equipo (foto del selector y clientes que ve).
+    if (userVault.teamMember === null) {
+      return <TeamMemberPicker eyebrow={section} taken={userVault.takenTeamMembers} onConfirm={userVault.claimTeamMember} />;
+    }
+    if (userVault.teamMember === undefined) {
+      // La lista de usuarios todavia no trae al recien desbloqueado (p. ej. alta nueva): se espera a que refresque.
+      return (
+        <div className="grid place-items-center py-10 text-[var(--ink)]">
+          {userVault.usersState === "error" ? (
+            <button type="button" onClick={() => void userVault.refreshUsers()} className="text-sm font-bold underline">Reintentar</button>
+          ) : (
+            <LoaderCircle aria-label="Cargando" className="size-6 animate-spin" />
+          )}
+        </div>
+      );
+    }
+    return <>{children(switchUser)}</>;
+  }
 
   if (view.kind === "unlock") {
     return (

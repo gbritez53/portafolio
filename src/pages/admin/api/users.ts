@@ -13,12 +13,12 @@ function databaseError(error: unknown): Response {
   return fail("No se pudo acceder a los usuarios.", 503);
 }
 
-// Solo nombres y estado: lo necesita el selector de usuario (VS-7).
+// Solo nombre, estado y persona del equipo (para la foto): lo necesita el selector de usuario (VS-7).
 export const GET: APIRoute = async () => {
   try {
     const database = await getTurso();
     const result = await database.execute(`
-      SELECT u.id, u.name, u.status,
+      SELECT u.id, u.name, u.status, u.team_member,
         EXISTS (SELECT 1 FROM vault_key_wrappers w WHERE w.user_id = u.id AND w.kind = 'passkey') AS has_passkey
       FROM vault_users u ORDER BY u.name COLLATE NOCASE
     `);
@@ -27,6 +27,7 @@ export const GET: APIRoute = async () => {
         id: String(row.id),
         name: String(row.name),
         status: String(row.status),
+        teamMember: typeof row.team_member === "string" && row.team_member ? row.team_member : null,
         hasPasskey: Number(row.has_passkey) === 1,
       })),
     });

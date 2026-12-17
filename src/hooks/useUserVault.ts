@@ -4,6 +4,7 @@ import {
   authenticateOptions,
   authenticateVerify,
   createUser,
+  claimTeamMember as claimTeamMemberRequest,
   listUsers,
   lockVaultSession,
   recoveryParams,
@@ -235,6 +236,26 @@ export function useUserVault() {
     }
   }, [active, dek, fetchDekBytes, refreshUsers]);
 
+  // Persona del equipo del usuario activo, sacada de la misma lista del selector (que ya trae la foto).
+  // undefined = todavia no se sabe (la lista no tiene al usuario, p. ej. recien dado de alta).
+  const activeSummary = active ? users.find((user) => user.id === active.id) : undefined;
+  const teamMember: string | null | undefined = activeSummary ? activeSummary.teamMember : undefined;
+  const takenTeamMembers = users
+    .filter((user) => user.id !== active?.id && user.teamMember)
+    .map((user) => user.teamMember as string);
+
+  /** Se pregunta una sola vez al desbloquear; todas las secciones comparten el resultado. */
+  const claimTeamMember = useCallback(async (member: string) => {
+    if (!active) throw new Error("Desbloquea tu bóveda primero.");
+    try {
+      await claimTeamMemberRequest(member);
+      setUsers((current) => current.map((user) => user.id === active.id ? { ...user, teamMember: member } : user));
+    } finally {
+      // Si otro la eligio mientras tanto (409), la lista refresca las personas ocupadas.
+      void refreshUsers();
+    }
+  }, [active, refreshUsers]);
+
   return {
     users,
     usersState,
@@ -251,6 +272,9 @@ export function useUserVault() {
     addPasskey,
     lock,
     handleSessionError,
+    teamMember,
+    takenTeamMembers,
+    claimTeamMember,
   };
 }
 

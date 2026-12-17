@@ -10,6 +10,7 @@ const subscriptions = await import("@/pages/admin/api/user-vault/subscriptions")
 const payments = await import("@/pages/admin/api/user-vault/payments");
 const clientLogo = await import("@/pages/admin/api/user-vault/client-logo");
 const teamMember = await import("@/pages/admin/api/user-vault/team-member");
+const users = await import("@/pages/admin/api/users");
 
 type Handler = (context: never) => Response | Promise<Response>;
 
@@ -56,6 +57,13 @@ describe("team member", () => {
     expect((await call(teamMember.POST, "new-user", "POST", { teamMember: "kevs" })).status).toBe(409);
     expect((await call(teamMember.POST, "new-user", "POST", { teamMember: "nadie" })).status).toBe(400);
     expect(await call(teamMember.GET, "new-user", "GET")).toEqual({ status: 200, body: { teamMember: null, taken: ["gabriel", "kevs"] } });
+  });
+
+  it("lists each vault user with its team member so the picker can show the photo", async () => {
+    const response = await call(users.GET, "new-user", "GET");
+    expect(response.status).toBe(200);
+    const byId = Object.fromEntries((response.body.users as Array<{ id: string; teamMember: string | null }>).map((user) => [user.id, user.teamMember]));
+    expect(byId).toEqual({ "kevs-user": "kevs", "gabi-user": "gabriel", "new-user": null });
   });
 });
 
