@@ -15,7 +15,7 @@ for (const [key, value] of Object.entries(STRIPE_ENV)) vi.stubEnv(key, value);
 vi.mock("astro:middleware", () => ({ defineMiddleware: (handler: unknown) => handler }));
 
 const { getTurso } = await import("@/lib/turso");
-const { setStripeGatewayFactory } = await import("@/lib/server/agents/payments/stripe-gateway");
+const { setStripeGatewayFactory, StripeGatewayError } = await import("@/lib/server/agents/payments/stripe-gateway");
 const webhook = await import("@/pages/api/webhooks/stripe");
 const dot = {
   opportunities: await import("@/pages/api/agent/opportunities"),
@@ -237,6 +237,69 @@ describe("refunds", () => {
     expect(refunds.every((row) => String(row.provider_ref).startsWith("stripe_test:re_") && row.confirmed_by === "stripe")).toBe(true);
     expect((await linkOf(orderId)).checkout.state).toBe("refunded");
     expect((await linkOf(orderId)).paymentStatus).toBe("refunded");
+  });
+});
+
+describe("refund delivered before the payment (verifier B1)", () => {
+  it("records the refund once the payment is confirmed, whatever the delivery order", async () => {
+    const { orderId, session } = await orderWithLink(4000);
+    fake.pay(session);
+    const intent = `pi_fake_${session}`;
+    fake.refund(intent, 4000);
+    expect((await send("charge.refunded", "ch_1", { payment_intent: intent })).status).toBe(200);
+    expect((await send("checkout.session.completed", session)).status).toBe(200);
+    const payments = await paymentsOf(orderId);
+    expect(payments.filter((row) => row.kind === "payment")).toHaveLength(1);
+    expect(payments.filter((row) => row.kind === "refund").map((row) => row.amount_cents)).toEqual([4000]);
+    expect((await linkOf(orderId)).checkout.state).toBe("refunded");
+  });
+});
+
+describe("switching from test to live (verifier B2)", () => {
+  const LIVE = { STRIPE_SECRET_KEY: "sk_live_fakeKey456", STRIPE_WEBHOOK_SECRET: "whsec_liveSecret456", STRIPE_MODE: "live", PUBLIC_SITE_URL: "https://example.test" };
+  let fakes: Record<string, FakeStripe> = {};
+  beforeEach(() => {
+    fakes = {};
+    setStripeGatewayFactory((config) => (fakes[config.mode] ??= createFakeStripe(config)));
+  });
+  const goLive = () => {
+    for (const [key, value] of Object.entries(LIVE)) vi.stubEnv(key, value);
+    vi.stubEnv("PROD", true);
+  };
+  const statusOf = async (orderId: string) => (await rows("SELECT livemode, status FROM agent_checkout_sessions WHERE order_id = ? ORDER BY created_at, rowid", [orderId])).map((row) => `${row.livemode}:${row.status}`);
+
+  it("never hands out an open test link in live mode: it is closed here and a live link is created", async () => {
+    const { orderId } = await orderWithLink(4000);
+    goLive();
+    const generated = await asDot(dot.links.POST, "POST", { orderId, action: "generate" });
+    expect(generated.status).toBe(201);
+    expect(generated.body.checkout).toMatchObject({ livemode: true, url: expect.stringContaining("cs_live_") });
+    expect(await statusOf(orderId)).toEqual(["0:canceled", "1:open"]);
+  });
+
+  it("renews an expired test link in live mode", async () => {
+    const { orderId } = await orderWithLink(4000);
+    goLive();
+    await (await getTurso()).execute({ sql: "UPDATE agent_checkout_sessions SET expires_at = '2026-01-01T00:00:00.000Z' WHERE order_id = ?", args: [orderId] });
+    expect((await asDot(dot.links.POST, "POST", { orderId, action: "generate" })).status).toBe(201);
+  });
+
+  it("lets Gabriel record a manual payment and Vera refresh while a test link is still open in live mode", async () => {
+    const first = await orderWithLink(4000);
+    const second = await orderWithLink(4000);
+    goLive();
+    const refreshed = await asDot(dot.links.POST, "POST", { orderId: first.orderId, action: "refresh" });
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.body.checkout).toMatchObject({ state: "expired", url: null });
+    expect((await asOwner(owner.payments.POST, "POST", { action: "confirm", id: randomUUID(), orderId: second.orderId })).status).toBe(201);
+    expect(await statusOf(second.orderId)).toEqual(["0:canceled"]);
+  });
+
+  it("treats a session Stripe no longer knows as gone when closing it for a manual payment", async () => {
+    const { orderId } = await orderWithLink(4000);
+    fakes.test.expireCheckoutSession = async () => { throw new StripeGatewayError("not_found", "No existe."); };
+    expect((await asOwner(owner.payments.POST, "POST", { action: "confirm", id: randomUUID(), orderId })).status).toBe(201);
+    expect(await statusOf(orderId)).toEqual(["0:canceled"]);
   });
 });
 

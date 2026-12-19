@@ -25,6 +25,8 @@ async function process(event: VerifiedStripeEvent, gateway: StripeGateway): Prom
     const record = await findCheckoutBySession(event.objectId);
     if (!record) return "unknown_session";
     const updated = await applySnapshot(record, await gateway.retrieveCheckoutSession(event.objectId));
+    // A refund can be delivered before the payment is confirmed (it found no payment then): pick it up now.
+    if (updated.status === "paid") await syncRefunds(updated, gateway);
     return updated.status;
   }
   // charge.refunded

@@ -131,6 +131,29 @@ async function transition(
   return getCheckout(record.id);
 }
 
+/**
+ * A link created in the other Stripe mode (test vs live) cannot be reached with the current key and its events are
+ * ignored, so it is closed here without calling Stripe. Test money never counts, and a live link cannot exist
+ * outside production.
+ */
+const isForeignMode = (record: CheckoutRecord, config: ReadyStripeConfig) => record.livemode !== (config.mode === "live");
+function closeForeignModeLink(record: CheckoutRecord): Promise<CheckoutRecord> {
+  return transition(record, ACTIVE, "canceled", { clearUrl: true }, {
+    action: "payment_link.canceled", result: "Enlace de pago anulado: se creó en el otro modo de Stripe",
+  });
+}
+
+/** Expires a session; if Stripe refuses because it already finished, returns its current state; "gone" if Stripe does not know it. */
+async function expireOrRead(gateway: StripeGateway, sessionId: string): Promise<{ expired: boolean; snapshot: CheckoutSnapshot | null }> {
+  try {
+    return { expired: true, snapshot: await gateway.expireCheckoutSession(sessionId) };
+  } catch (error) {
+    if (error instanceof StripeGatewayError && error.code === "invalid_state") return { expired: false, snapshot: await gateway.retrieveCheckoutSession(sessionId) };
+    if (error instanceof StripeGatewayError && error.code === "not_found") return { expired: true, snapshot: null };
+    throw error;
+  }
+}
+
 async function markReview(record: CheckoutRecord, reason: keyof typeof REVIEW_REASONS): Promise<CheckoutRecord> {
   return transition(record, ["creating", "open", "processing", "expired", "canceled", "failed"], "needs_review", { reviewReason: reason, clearUrl: true }, {
     action: reason === "duplicate_payment" ? "payment.duplicate" : "payment.review_required",
@@ -318,18 +341,22 @@ export async function generatePaymentLink(agentId: string, orderId: string): Pro
   if (!rule.ok) return failure(409, rule.code, rule.error);
 
   let active = await activeCheckout(order.id);
+  if (active && isForeignMode(active, stripe.config)) {
+    await closeForeignModeLink(active);
+    active = null;
+  }
   if (active?.status === "open") {
     const expires = active.expiresAt ? Date.parse(active.expiresAt) : 0;
     if (expires - Date.now() > REUSE_MARGIN_MS) return { ok: true, record: active, created: false };
     // About to expire: close it in Stripe first so two payable sessions never coexist.
     try {
-      const snapshot = active.stripeSessionId
-        ? await stripe.gateway.expireCheckoutSession(active.stripeSessionId).catch(async (error) => {
-            if (error instanceof StripeGatewayError && error.code === "invalid_state") return stripe.gateway.retrieveCheckoutSession(active!.stripeSessionId!);
-            throw error;
-          })
-        : null;
-      active = snapshot ? await applySnapshot(active, snapshot) : active;
+      if (active.stripeSessionId) {
+        const { snapshot } = await expireOrRead(stripe.gateway, active.stripeSessionId);
+        // Stripe no longer knows the session (null): nobody can pay it, so it is closed here.
+        active = snapshot
+          ? await applySnapshot(active, snapshot)
+          : await transition(active, ["open"], "expired", { clearUrl: true }, { action: "payment_link.expired", result: "Enlace caducado" });
+      }
     } catch (error) {
       return failure(502, "stripe_error", error instanceof StripeGatewayError ? error.message : "No se ha podido contactar con Stripe.");
     }
@@ -379,6 +406,9 @@ export async function refreshPaymentLink(agentId: string, orderId: string): Prom
   if (isFailure(stripe)) return stripe;
   const latest = currentCheckout(await loadCheckouts({ agentId }, { orderId }));
   if (!latest) return failure(404, "no_link", "Este pedido todavía no tiene enlace de pago.");
+  if (isForeignMode(latest, stripe.config)) {
+    return { ok: true, record: ACTIVE.includes(latest.status) ? await closeForeignModeLink(latest) : latest, created: false };
+  }
   return refreshRecord(latest, stripe.gateway);
 }
 
@@ -417,6 +447,11 @@ export async function markLinkShared(agentId: string, orderId: string): Promise<
 export async function releaseLinksForManualPayment(orderId: string, ownerUserId: string): Promise<{ ok: true } | Failure> {
   const active = await activeCheckout(orderId);
   if (!active) return { ok: true };
+  const config = readStripeConfig();
+  if (config.status === "ready" && isForeignMode(active, config)) {
+    await closeForeignModeLink(active);
+    return { ok: true };
+  }
   if (active.status === "processing") {
     return failure(409, "stripe_processing", "Hay un pago de Stripe en proceso para este pedido. Espera a que Stripe lo confirme o lo rechace antes de registrar otro cobro.");
   }
@@ -428,24 +463,25 @@ export async function releaseLinksForManualPayment(orderId: string, ownerUserId:
     await cancel(active);
     return { ok: true };
   }
-  const config = readStripeConfig();
   if (config.status !== "ready") {
     // Stripe cannot be reached with this configuration: the link is closed here; a late payment becomes a review case.
     await cancel(active);
     return { ok: true };
   }
   const gateway = await getStripeGateway(config);
+  let result: Awaited<ReturnType<typeof expireOrRead>>;
   try {
-    await gateway.expireCheckoutSession(active.stripeSessionId);
+    result = await expireOrRead(gateway, active.stripeSessionId);
+  } catch {
+    return failure(502, "stripe_error", "No se ha podido anular el enlace de Stripe de este pedido. Inténtalo de nuevo.");
+  }
+  // Expired now, or unknown to Stripe (nobody can pay it): close it here.
+  if (result.expired) {
     await cancel(active);
     return { ok: true };
-  } catch (error) {
-    if (!(error instanceof StripeGatewayError) || error.code !== "invalid_state") {
-      return failure(502, "stripe_error", "No se ha podido anular el enlace de Stripe de este pedido. Inténtalo de nuevo.");
-    }
   }
   // Stripe refused to expire it: the customer just finished. Apply what Stripe says.
-  const record = await applySnapshot(active, await gateway.retrieveCheckoutSession(active.stripeSessionId));
+  const record = await applySnapshot(active, result.snapshot!);
   if (record.status === "paid") return failure(409, "already_paid", "Stripe acaba de confirmar el cobro de este pedido. No se ha registrado otro.");
   if (record.status === "processing") return releaseLinksForManualPayment(orderId, ownerUserId);
   return { ok: true };
