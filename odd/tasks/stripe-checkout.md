@@ -51,7 +51,7 @@ The full verbatim request is in `odd/tasks/stripe-checkout-request.md` (L1). Eac
 | T4 | S6 | delegated writer (parallel with T5, disjoint surfaces) | done (26 tests) | 988e6c0 |
 | T5 | S7 | delegated writer (parallel with T4, disjoint surfaces) | done (17+7+1 tests) | 4e35930 |
 | T6 | S8 S9 S10 | inline | done (3 tests) | 656b831 |
-| T7 | all | delegated verifier (high risk: items 2, 4, 5) | running | |
+| T7 | all | delegated verifier (high risk: items 2, 4, 5) | done (2 blockers fixed, 5 regression tests) | 838abf6 |
 
 The tasks in order:
 - **T1**: install the `stripe` SDK, add the config and mode validation, the gateway port (real adapter plus a fake for tests), and the new tables.
@@ -89,3 +89,15 @@ The tasks in order:
   - Seam fix after T5: Ventas subtracted the real Stripe fees from its margin, but the overview metrics did not. `computeMetrics` now takes `stripeFees` (paid links of real payments only), so both margins agree; a test pins it.
   - T6 added `/pago/exito` (read-only; confirmed, pending or unknown), `/pago/cancelado`, the Stripe section in `.env.example`, `docs/stripe-checkout.md` (sandbox, CLI, production, instructions for Vera) and `local-agents.db*` in `.gitignore`.
   - npm test: 62 files, 537 tests. tsc: 0 errors.
+- **L4** (2026-12-19) T7, the independent verifier:
+  - Ran 16 probes plus baseline differentials of the middleware (18 paths × 6 methods × 3 Origin values) and of manual payments. Only `POST /api/webhooks/stripe` behaves differently from the baseline, and existing outputs only gain fields.
+  - B1: a `charge.refunded` delivered before the payment was confirmed was lost. Fix: after a checkout event confirms a payment, it runs `syncRefunds`.
+  - B2: after switching from test to live, orders with an open test link were locked (502 on generate, refresh and manual payment). Fix: a link from the other mode is closed locally without calling Stripe, and a session Stripe answers `not_found` for is treated as gone.
+  - Recheck: all 16 probes pass. npm test: 62 files, 542 tests. tsc: 0 errors. The probes are committed as regression tests in `stripe-webhook.test.ts`.
+  - Advisories, not fixed:
+    - `/pago/exito` shows the pending text for failed sessions.
+    - A test-mode payment unlocks delivery (D1).
+    - A missing fee is filled in only by a refresh.
+    - Pending refunds are skipped.
+    - `PROD` is true on preview deploys.
+    - An uncommitted user edit to `.env.example` was left untouched.
