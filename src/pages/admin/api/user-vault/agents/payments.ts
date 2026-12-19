@@ -3,6 +3,7 @@ import { fail, ok, readBody } from "@/lib/server/http";
 import { databaseFailure, failCode, isCents, isEnum, isUuid, optionalText } from "@/lib/server/agents/api";
 import { ownerNotFound, requireOwner, scopeFromUrl } from "@/lib/server/agents/owner";
 import { getPaymentProvider, PaymentProviderUnavailable, recordPayment } from "@/lib/server/agents/payments";
+import { releaseLinksForManualPayment } from "@/lib/server/agents/payments/checkout";
 import { paymentResponse } from "@/lib/server/agents/payments/respond";
 import { loadOwnerOrders, loadPayments } from "@/lib/server/agents/queries";
 
@@ -53,6 +54,9 @@ export const POST: APIRoute = async ({ locals, request }) => {
       if (order.workStatus === "cancelled") return failCode("Este pedido está cancelado.", 409, "invalid_state");
       if (order.amountCents === 0) return failCode("Un pedido de 0 € no necesita cobro.", 409, "invalid_state");
       if (commissionCents > order.amountCents) return fail("La comisión no puede superar el importe cobrado.", 400);
+      // An open Stripe link is closed first, so the customer cannot also pay it; one in process blocks this payment.
+      const released = await releaseLinksForManualPayment(order.id, owner.userId);
+      if (!released.ok) return failCode(released.error, released.status, released.code);
       const result = await recordPayment(getPaymentProvider("manual"), {
         paymentId: body.id, order: reference, kind: "payment", amountCents: order.amountCents, commissionCents, note, ownerUserId: owner.userId,
       });
@@ -61,7 +65,11 @@ export const POST: APIRoute = async ({ locals, request }) => {
     const original = order.payments.find((row) => row.kind === "payment" && row.status === "confirmed");
     const retry = order.payments.find((row) => row.id === body.id);
     if (!original && !retry) return failCode("Este pedido no tiene ningún cobro confirmado que devolver.", 409, "invalid_state");
-    const provider = getPaymentProvider((retry ?? original)!.provider);
+    const charged = (retry ?? original)!;
+    if (charged.provider === "stripe" || charged.providerRef.startsWith("stripe_test:")) {
+      return failCode("Este cobro se hizo con Stripe: haz la devolución desde Stripe y se registrará sola.", 409, "refund_in_stripe");
+    }
+    const provider = getPaymentProvider(charged.provider);
     const result = await recordPayment(provider, {
       paymentId: body.id, order: reference, kind: "refund", amountCents: body.amountCents as number, commissionCents: 0, note, ownerUserId: owner.userId,
     });

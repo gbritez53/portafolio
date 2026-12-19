@@ -1,7 +1,7 @@
 // Filas de Turso -> objetos de la API (camelCase). Nunca exponen hashes ni ids de usuarios propietarios.
 import type {
   ActivityActor, ActivityEntity, ActivitySource, Agent, AgentActivity, AgentExpense, AgentInstruction, AgentIntervention,
-  AgentPayment, AgentSettings, AgentStatus, ApprovalDecision, Deliverable, InterventionStatus, InterventionUrgency, Level,
+  AgentPayment, AgentSettings, CheckoutSessionStatus, AgentStatus, ApprovalDecision, Deliverable, InterventionStatus, InterventionUrgency, Level,
   Opportunity, OpportunityOrigin, OpportunityStatus, OrderWorkStatus, PaymentKind, PaymentProviderId, PaymentStatus,
   QuoteApproval, QuoteItem, QuoteStatus,
 } from "@/types/agents";
@@ -212,5 +212,50 @@ export function rowToIntervention(row: Row): AgentIntervention {
     resolvedAt: nullableText(row.resolved_at),
     createdAt: text(row.created_at),
     version: int(row.version),
+  };
+}
+
+/** Stored Stripe link (all columns). Views for the agent and the owner are built in queries.ts. */
+export interface CheckoutRecord {
+  id: string;
+  orderId: string;
+  agentId: string;
+  livemode: boolean;
+  amountCents: number;
+  status: CheckoutSessionStatus;
+  stripeSessionId: string | null;
+  paymentIntentId: string | null;
+  url: string;
+  paymentId: string | null;
+  feeCents: number | null;
+  netCents: number | null;
+  reviewReason: string;
+  sharedAt: string | null;
+  expiresAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function rowToCheckout(row: Row): CheckoutRecord {
+  return {
+    id: text(row.id),
+    orderId: text(row.order_id),
+    agentId: text(row.agent_id),
+    livemode: int(row.livemode) === 1,
+    amountCents: int(row.amount_cents),
+    status: text(row.status) as CheckoutSessionStatus,
+    stripeSessionId: nullableText(row.stripe_session_id),
+    paymentIntentId: nullableText(row.payment_intent_id),
+    url: text(row.url),
+    paymentId: nullableText(row.payment_id),
+    feeCents: nullableInt(row.fee_cents),
+    netCents: nullableInt(row.net_cents),
+    reviewReason: text(row.review_reason),
+    sharedAt: nullableText(row.shared_at),
+    expiresAt: nullableText(row.expires_at),
+    completedAt: nullableText(row.completed_at),
+    createdAt: text(row.created_at),
+    updatedAt: text(row.updated_at),
   };
 }

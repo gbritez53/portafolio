@@ -275,9 +275,66 @@ export interface Order {
   deliveryNote: string;
   deliveredAt: string | null;
   deliverables: Deliverable[];
+  /** Latest Stripe payment link, null when none was ever generated. */
+  checkout: AgentCheckout | null;
   createdAt: string;
   updatedAt: string;
   version: number;
+}
+
+/** Stripe Checkout link of an order, as stored (agent_checkout_sessions.status). */
+export type CheckoutSessionStatus = "creating" | "open" | "processing" | "paid" | "failed" | "expired" | "canceled" | "needs_review";
+
+/** What Vera sees for the payment link of an order. */
+export type PaymentLinkState =
+  | "not_generated"
+  | "generated"
+  | "awaiting_payment"
+  | "processing"
+  | "paid"
+  | "failed"
+  | "expired"
+  | "partially_refunded"
+  | "refunded"
+  | "needs_review";
+export const PAYMENT_LINK_STATE_LABELS: Record<PaymentLinkState, string> = {
+  not_generated: "Pendiente de generar enlace",
+  generated: "Enlace generado",
+  awaiting_payment: "Esperando pago",
+  processing: "Procesando pago",
+  paid: "Pago confirmado",
+  failed: "Pago fallido",
+  expired: "Enlace caducado",
+  partially_refunded: "Reembolso parcial",
+  refunded: "Reembolsado",
+  needs_review: "Requiere revisión de Gabriel",
+};
+
+/** Latest payment link of an order, without fees or Stripe identifiers: this is what the agent receives. */
+export interface AgentCheckout {
+  id: string;
+  status: CheckoutSessionStatus;
+  state: PaymentLinkState;
+  /** false: Stripe test mode; its payments never count as real income. */
+  livemode: boolean;
+  amountCents: number;
+  /** Hosted Stripe URL, only while the link can still be paid. */
+  url: string | null;
+  expiresAt: string | null;
+  sharedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  refundedCents: number;
+}
+
+/** Owner view of a link: adds the Stripe references and the real fee. */
+export interface OwnerCheckout extends AgentCheckout {
+  stripeSessionId: string | null;
+  paymentIntentId: string | null;
+  paymentId: string | null;
+  feeCents: number | null;
+  netCents: number | null;
+  reviewReason: string;
 }
 
 export interface AgentPayment {
@@ -436,6 +493,8 @@ export interface OwnerQuote extends Quote {
 /** Pedido con sus cobros/devoluciones y su historial. Las entregas son `deliverables` + `deliveredAt`. */
 export interface OwnerOrder extends Order {
   payments: AgentPayment[];
+  /** Every Stripe link attempt of the order, oldest first, with its references and fee. */
+  checkouts: OwnerCheckout[];
   history: AgentActivity[];
 }
 

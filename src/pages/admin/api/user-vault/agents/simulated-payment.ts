@@ -3,6 +3,7 @@ import { fail, readBody } from "@/lib/server/http";
 import { databaseFailure, failCode, isUuid } from "@/lib/server/agents/api";
 import { ownerNotFound, requireOwner } from "@/lib/server/agents/owner";
 import { getPaymentProvider, isSimulationAllowed, PaymentProviderUnavailable, recordPayment, SIMULATION_DISABLED_MESSAGE } from "@/lib/server/agents/payments";
+import { releaseLinksForManualPayment } from "@/lib/server/agents/payments/checkout";
 import { paymentResponse } from "@/lib/server/agents/payments/respond";
 import { loadOrders } from "@/lib/server/agents/queries";
 
@@ -24,6 +25,8 @@ export const POST: APIRoute = async ({ locals, request }) => {
     if (!order) return ownerNotFound("El pedido");
     if (order.workStatus === "cancelled") return failCode("Este pedido está cancelado.", 409, "invalid_state");
     if (order.amountCents === 0) return failCode("Un pedido de 0 € no necesita cobro.", 409, "invalid_state");
+    const released = await releaseLinksForManualPayment(order.id, owner.userId);
+    if (!released.ok) return failCode(released.error, released.status, released.code);
     const result = await recordPayment(getPaymentProvider("simulated"), {
       paymentId: body.id, order: { id: order.id, agentId: order.agentId, code: order.code }, kind: "payment",
       amountCents: order.amountCents, commissionCents: 0, note: "Pago simulado (solo pruebas locales)", ownerUserId: owner.userId,

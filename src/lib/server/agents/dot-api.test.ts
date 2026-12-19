@@ -314,7 +314,13 @@ describe("agent API surface", () => {
 
   it("has no route to approve, confirm payments, change settings or edit activity", async () => {
     const files = readdirSync(directory, { recursive: true }).map(String);
-    expect(files.filter((file) => /approv|payment|setting|threshold|goal|config/i.test(file))).toEqual([]);
+    // payment-links.ts is the only allowed name match: it creates Stripe links and can never confirm or refund (pinned below).
+    expect(files.filter((file) => /approv|payment|setting|threshold|goal|config/i.test(file) && file !== "payment-links.ts")).toEqual([]);
+    const links = await import(/* @vite-ignore */ `${directory}payment-links.ts`);
+    expect(Object.keys(links).filter((key) => /^(GET|POST|PUT|PATCH|DELETE|ALL)$/.test(key))).toEqual(["POST"]);
+    for (const action of ["confirm", "refund", "approve", "amount"]) {
+      expect((await call(links.POST, { method: "POST", agentId: dot, body: { action, orderId: "00000000-0000-4000-8000-000000000000" } })).status, action).toBe(400);
+    }
     expect(Object.keys(activity).filter((key) => /^(POST|PUT|PATCH|DELETE|ALL)$/.test(key))).toEqual([]);
     for (const file of files.filter((name) => name.endsWith(".ts"))) {
       const module = await import(/* @vite-ignore */ `${directory}${file}`);

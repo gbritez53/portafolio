@@ -1,16 +1,17 @@
 // Lecturas compartidas por la API del agente (siempre con su agentId) y la del propietario (alcance explicito).
 import { computeMetrics } from "@/lib/agents/metrics";
+import { paymentLinkState } from "@/lib/agents/checkout";
 import { orderPaymentStatus } from "@/lib/agents/orders";
 import { approvalState, requiresApproval } from "@/lib/agents/quotes";
 import { getTurso } from "@/lib/turso";
 import {
   rowToActivity, rowToAgent, rowToApproval, rowToDeliverable, rowToExpense, rowToInstruction, rowToIntervention,
-  rowToOpportunity, rowToOrderBase, rowToPayment, rowToQuoteBase, rowToSettings,
+  rowToCheckout, rowToOpportunity, rowToOrderBase, rowToPayment, rowToQuoteBase, rowToSettings, type CheckoutRecord,
 } from "@/lib/server/agents/rows";
 import {
   DEFAULT_APPROVAL_THRESHOLD_CENTS, DEFAULT_GOAL_CENTS, type ActivityEntity, type Agent, type AgentActivity, type AgentInstruction,
-  type AgentExpense, type AgentIntervention, type AgentMetrics, type AgentPayment, type AgentSettings, type Opportunity,
-  type OpportunityStatus, type Order, type OwnerOrder, type OwnerQuote, type Quote, type QuoteApproval, type QuoteStatus,
+  type AgentCheckout, type AgentExpense, type AgentIntervention, type AgentMetrics, type AgentPayment, type AgentSettings, type Opportunity,
+  type OpportunityStatus, type Order, type OrderPaymentStatus, type OwnerCheckout, type OwnerOrder, type OwnerQuote, type Quote, type QuoteApproval, type QuoteStatus,
 } from "@/types/agents";
 
 /** Alcance explicito: la API del agente pasa siempre su id; solo el propietario puede pedir todos. */
@@ -104,22 +105,28 @@ export async function loadPayments(scope: AgentScope): Promise<AgentPayment[]> {
 export async function loadOrders(scope: AgentScope, filter: { id?: string } = {}): Promise<Order[]> {
   const database = await getTurso();
   const where = scoped(scope);
-  const [orderRows, paymentRows, deliverableRows] = await database.batch([
+  const [orderRows, paymentRows, deliverableRows, checkoutRows] = await database.batch([
     { sql: `SELECT * FROM agent_orders WHERE ${where.sql} ORDER BY created_at DESC, rowid DESC`, args: where.args },
     { sql: `SELECT * FROM agent_payments WHERE ${where.sql} ORDER BY created_at, rowid`, args: where.args },
     { sql: `SELECT * FROM agent_deliveries WHERE ${where.sql} ORDER BY created_at, rowid`, args: where.args },
+    { sql: `SELECT * FROM agent_checkout_sessions WHERE ${where.sql} ORDER BY created_at, rowid`, args: where.args },
   ], "read");
   const payments = paymentRows.rows.map(rowToPayment);
   const deliverables = deliverableRows.rows.map(rowToDeliverable);
+  const checkouts = checkoutRows.rows.map(rowToCheckout);
+  const now = Date.now();
   return orderRows.rows
     .map(rowToOrderBase)
     .filter((order) => !filter.id || order.id === filter.id)
     .map((order) => {
-      const payment = orderPaymentStatus(order.amountCents, payments.filter((row) => row.orderId === order.id));
+      const orderPayments = payments.filter((row) => row.orderId === order.id);
+      const payment = orderPaymentStatus(order.amountCents, orderPayments);
+      const latest = currentCheckout(checkouts.filter((row) => row.orderId === order.id));
       return {
         ...order,
         paymentStatus: payment.status,
         paymentSimulated: payment.simulated,
+        checkout: latest ? toAgentCheckout(latest, payment.status, orderPayments, now) : null,
         deliverables: deliverables.filter((row) => row.orderId === order.id),
       };
     });
@@ -203,10 +210,65 @@ export async function loadOwnerQuotes(scope: AgentScope, filter: { id?: string; 
 }
 
 /** Pedidos para el propietario: con sus cobros, devoluciones e historial. */
+/** The link that matters for an order: its active one (creating/open/processing) or, if none, the most recent. */
+export function currentCheckout<T extends { status: string }>(records: T[]): T | null {
+  return records.find((row) => row.status === "creating" || row.status === "open" || row.status === "processing") ?? records.at(-1) ?? null;
+}
+
+/** Sums of confirmed payments and refunds of one order (cents). */
+function collected(payments: AgentPayment[]) {
+  const confirmed = payments.filter((row) => row.status === "confirmed");
+  const sum = (kind: "payment" | "refund") => confirmed.filter((row) => row.kind === kind).reduce((total, row) => total + row.amountCents, 0);
+  return { paidCents: sum("payment"), refundedCents: sum("refund") };
+}
+
+/** Agent view of a link: no Stripe ids, no fees; the URL only while it can be paid. */
+export function toAgentCheckout(record: CheckoutRecord, paymentStatus: OrderPaymentStatus, payments: AgentPayment[], now = Date.now()): AgentCheckout {
+  const totals = collected(payments);
+  const state = paymentLinkState({ paymentStatus, ...totals, checkout: record, now });
+  return {
+    id: record.id,
+    status: record.status,
+    state,
+    livemode: record.livemode,
+    amountCents: record.amountCents,
+    url: (state === "generated" || state === "awaiting_payment") && record.url ? record.url : null,
+    expiresAt: record.expiresAt,
+    sharedAt: record.sharedAt,
+    completedAt: record.completedAt,
+    createdAt: record.createdAt,
+    refundedCents: totals.refundedCents,
+  };
+}
+
+export async function loadCheckouts(scope: AgentScope, filter: { orderId?: string } = {}): Promise<CheckoutRecord[]> {
+  const database = await getTurso();
+  const where = scoped(scope);
+  const order = filter.orderId ? { sql: " AND order_id = ?", args: [filter.orderId] } : { sql: "", args: [] };
+  const result = await database.execute({
+    sql: `SELECT * FROM agent_checkout_sessions WHERE ${where.sql}${order.sql} ORDER BY created_at, rowid`,
+    args: [...where.args, ...order.args],
+  });
+  return result.rows.map(rowToCheckout);
+}
+
 export async function loadOwnerOrders(scope: AgentScope, filter: { id?: string } = {}): Promise<OwnerOrder[]> {
-  const [orders, payments, history] = await Promise.all([loadOrders(scope, filter), loadPayments(scope), loadHistory(scope, "order")]);
+  const [orders, payments, history, checkouts] = await Promise.all([loadOrders(scope, filter), loadPayments(scope), loadHistory(scope, "order"), loadCheckouts(scope)]);
+  const now = Date.now();
   return orders.map((order) => ({
     ...order,
+    checkouts: checkouts
+      .filter((row) => row.orderId === order.id)
+      .map((row): OwnerCheckout => ({
+        ...toAgentCheckout(row, order.paymentStatus, payments.filter((payment) => payment.orderId === order.id), now),
+        url: row.url || null,
+        stripeSessionId: row.stripeSessionId,
+        paymentIntentId: row.paymentIntentId,
+        paymentId: row.paymentId,
+        feeCents: row.feeCents,
+        netCents: row.netCents,
+        reviewReason: row.reviewReason,
+      })),
     payments: payments.filter((payment) => payment.orderId === order.id),
     history: history.get(order.id) ?? [],
   }));

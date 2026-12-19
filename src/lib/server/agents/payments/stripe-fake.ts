@@ -1,5 +1,6 @@
 // In-memory Stripe for automated tests. API calls are simulated; webhook signatures use the real SDK verification.
 // Never imported by production code.
+import { randomUUID } from "node:crypto";
 import Stripe from "stripe";
 import type { ReadyStripeConfig } from "@/lib/server/agents/payments/stripe-config";
 import { StripeGatewayError, type CheckoutSnapshot, type CreateCheckoutInput, type RefundSnapshot, type StripeGateway } from "@/lib/server/agents/payments/stripe-gateway";
@@ -40,7 +41,7 @@ export function createFakeStripe(config: ReadyStripeConfig): FakeStripe {
       if (existing) return { ...fake.sessions.get(existing)! };
       counter += 1;
       fake.created += 1;
-      const id = `cs_${config.mode}_fake${counter}`;
+      const id = `cs_${config.mode}_${randomUUID().replaceAll("-", "")}`;
       const session: CheckoutSnapshot = {
         id,
         status: "open",
@@ -120,7 +121,7 @@ export function createFakeStripe(config: ReadyStripeConfig): FakeStripe {
     },
 
     refund(paymentIntentId, amount) {
-      const refund: RefundSnapshot = { id: `re_fake_${fake.refunds.length + 1}`, amount, currency: "eur", status: "succeeded", paymentIntentId };
+      const refund: RefundSnapshot = { id: `re_fake_${randomUUID().replaceAll("-", "")}`, amount, currency: "eur", status: "succeeded", paymentIntentId };
       fake.refunds.push(refund);
       return refund;
     },

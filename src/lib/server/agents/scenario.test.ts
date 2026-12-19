@@ -346,7 +346,8 @@ describe("Comprueba también", () => {
 
   it("self-approval is impossible: Dot has no approval route and its cookie is refused on owner routes", async () => {
     const agentRoutes = readdirSync(fileURLToPath(new URL("../../../pages/api/agent", import.meta.url)));
-    expect(agentRoutes.some((file) => /approv|payment|setting/i.test(file))).toBe(false);
+    // payment-links.ts only creates Stripe links; it has no confirm/refund action (pinned in dot-api.test.ts).
+    expect(agentRoutes.some((file) => /approv|payment|setting/i.test(file) && file !== "payment-links.ts")).toBe(false);
     const quote = await dotQuote(20000);
     const approve = await asDot(dotApi.quoteAction.POST, "POST", { id: quote.id, expectedVersion: quote.version, action: "approve" });
     expect(approve.status).toBe(400);
