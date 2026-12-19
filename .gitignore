@@ -11,3 +11,6 @@ _old-clientes-panel-standalone
 
 # Registro local de skills de Claude Code (SDD), se regenera
 .atl/
+
+# Base de datos local de pruebas (docs/stripe-checkout.md)
+local-agents.db*

@@ -1,0 +1,7 @@
+---
+// Public page Stripe returns to when the customer leaves Checkout without paying. Static; no order data.
+import BaseLayout from '../../layouts/BaseLayout.astro';
+---
+<BaseLayout title="Pago no completado" description="El pago no se ha completado." noindex={true}>
+  <section class="section"><div class="narrow" style="min-height:55vh;display:grid;align-content:center"><span class="eyebrow">Pago no completado</span><h1 class="page-title">No se ha realizado ningún cargo.</h1><p class="lead">Has salido de la página de pago antes de terminar. Puedes volver a abrir el enlace que te enviamos mientras siga vigente o pedirnos uno nuevo.</p><div class="button-row"><a class="button button--lime" href="/contacto">Pedir ayuda <span>→</span></a><a class="button" href="/">Volver al inicio</a></div></div></section>
+</BaseLayout>

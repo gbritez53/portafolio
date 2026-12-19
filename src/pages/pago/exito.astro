@@ -1,0 +1,33 @@
+---
+// Public page Stripe returns to after Checkout. It only reads what the verified webhook already recorded:
+// visiting it never confirms a payment. It shows no order data, amounts or identifiers.
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { publicPaymentStatus } from '../../lib/server/agents/payments/public-status';
+
+export const prerender = false;
+
+const status = await publicPaymentStatus(Astro.url.searchParams.get('session_id'));
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+
+const copy = {
+  confirmed: {
+    eyebrow: 'Pago confirmado',
+    title: 'Gracias, tu pago está confirmado.',
+    lead: 'Hemos recibido el pago de tu encargo. Seguimos trabajando en él y te escribiremos con cada avance y con la entrega.',
+  },
+  pending: {
+    eyebrow: 'Pago en confirmación',
+    title: 'Gracias, estamos confirmando tu pago.',
+    lead: 'Stripe nos avisará en cuanto el pago quede confirmado; en algunos métodos puede tardar un poco. No hace falta que vuelvas a pagar.',
+  },
+  unknown: {
+    eyebrow: 'Gracias',
+    title: 'Gracias por tu confianza.',
+    lead: 'Si has completado el pago, lo confirmaremos en cuanto Stripe nos lo comunique. Si tienes cualquier duda, escríbenos.',
+  },
+}[status];
+---
+<BaseLayout title={copy.eyebrow} description="Confirmación de pago de Diseño Creativo." noindex={true}>
+  <section class="section"><div class="narrow" style="min-height:55vh;display:grid;align-content:center"><span class="eyebrow">{copy.eyebrow}</span><h1 class="page-title">{copy.title}</h1><p class="lead">{copy.lead}</p><div class="button-row"><a class="button button--lime" href="/">Volver al inicio <span>→</span></a><a class="button" href="/contacto">Contactar</a></div></div></section>
+</BaseLayout>
