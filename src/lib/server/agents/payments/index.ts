@@ -17,6 +17,6 @@ export function getPaymentProvider(id: PaymentProviderId): PaymentProvider {
       assertSimulationAllowed();
       return simulatedProvider;
     case "stripe":
-      throw new PaymentProviderUnavailable("stripe", "Stripe no está configurado.");
+      throw new PaymentProviderUnavailable("stripe", "Los cobros de Stripe los confirma solo Stripe; no se registran a mano.");
   }
 }

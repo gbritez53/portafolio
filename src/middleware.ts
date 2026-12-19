@@ -25,11 +25,16 @@ function isSameOriginWrite(request: Request, siteOrigin: string): boolean {
   return request.headers.get("origin") === siteOrigin;
 }
 
+// Stripe calls its webhook server to server, without Origin. This exact path and method are the only exemption;
+// the route itself rejects any request whose Stripe-Signature does not verify over the raw body.
+const STRIPE_WEBHOOK_PATH = "/api/webhooks/stripe";
+const isStripeWebhook = (request: Request, path: string) => request.method === "POST" && path === STRIPE_WEBHOOK_PATH;
+
 export const onRequest = defineMiddleware(async (context, next) => {
   const path = context.url.pathname;
   const isApi = path.startsWith(ADMIN_API_PREFIX) || path.startsWith("/api/");
 
-  if (isApi && !isSameOriginWrite(context.request, context.url.origin)) {
+  if (isApi && !isStripeWebhook(context.request, path) && !isSameOriginWrite(context.request, context.url.origin)) {
     return jsonError("Solicitud no permitida.", 403);
   }
 

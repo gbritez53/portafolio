@@ -47,12 +47,13 @@ export async function call(handler: Handler | undefined, options: CallOptions = 
 type MiddlewareContext = { url: URL; request: Request; cookies: ReturnType<typeof fakeCookies>; locals: Record<string, unknown> };
 
 /** Ejecuta el middleware real (requiere `vi.mock("astro:middleware", ...)` en la prueba) y dice si llego al handler. */
-export async function runMiddleware(path: string, init: { method?: string; cookies?: Record<string, string>; origin?: string } = {}) {
+export async function runMiddleware(path: string, init: { method?: string; cookies?: Record<string, string>; origin?: string | null } = {}) {
   const { onRequest } = await import("@/middleware");
   const url = new URL(`http://localhost${path}`);
   const method = init.method ?? "GET";
   const headers = new Headers();
-  if (method !== "GET") headers.set("origin", init.origin ?? "http://localhost");
+  // origin: null sends no Origin header at all (what a server-to-server webhook does).
+  if (method !== "GET" && init.origin !== null) headers.set("origin", init.origin ?? "http://localhost");
   const context: MiddlewareContext = { url, request: new Request(url, { method, headers }), cookies: fakeCookies(init.cookies), locals: {} };
   let reached = false;
   const response = await (onRequest as unknown as (c: MiddlewareContext, n: () => Promise<Response>) => Promise<Response>)(context, async () => {

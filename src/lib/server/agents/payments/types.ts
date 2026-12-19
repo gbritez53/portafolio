@@ -1,4 +1,4 @@
-// Puerto de pagos: interfaz desacoplada para sustituir proveedores (manual, simulado, Stripe en el futuro).
+// Puerto de pagos registrados por Gabriel (manual y simulado). Stripe Checkout va por checkout.ts y el webhook.
 import type { PaymentKind, PaymentProviderId, PaymentStatus } from "@/types/agents";
 
 export interface PaymentCommand {
