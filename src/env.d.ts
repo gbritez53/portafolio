@@ -14,6 +14,12 @@ interface ImportMetaEnv {
   readonly WEBAUTHN_ORIGINS?: string;
   /** Id del usuario de la boveda que es el propietario de Agentes (sin definir: nadie tiene acceso). */
   readonly AGENTS_OWNER_USER_ID?: string;
+  /** Stripe secret key (sk_/rk_), server only. Its test/live prefix must match STRIPE_MODE. */
+  readonly STRIPE_SECRET_KEY?: string;
+  /** Signing secret of the Stripe webhook endpoint (whsec_), server only. */
+  readonly STRIPE_WEBHOOK_SECRET?: string;
+  /** test (default) or live. live is refused outside production. */
+  readonly STRIPE_MODE?: 'test' | 'live';
 }
 
 interface ImportMeta { readonly env: ImportMetaEnv }

@@ -1,0 +1,67 @@
+# Stripe Checkout for agent orders (Vera / Dot)
+
+Objective: Vera generates Stripe Checkout payment links from /dot; a verified webhook confirms payments automatically.
+Branch `feat/stripe-checkout` (from main e8dbb1d). Delivery: local commits only, no push (user said "No hagas push"). Runner: Vitest (`npm test`), `npx tsc --noEmit -p . --ignoreDeprecations 6.0`. No build.
+The full verbatim request is in `odd/tasks/stripe-checkout-request.md` (L1). Each spec quotes the request sections; that file is authoritative.
+
+## Specs
+
+- **S1 Links**: request §1. "Implementa Stripe Checkout mediante el SDK oficial de Stripe para Node.js." Each pending-payment order in /dot gets "Generar enlace de pago. Copiar enlace de pago. Consultar estado del pago. Regenerar enlace caducado." The Checkout Session has "Pago único. Moneda EUR. Importe dinámico en céntimos. Nombre descriptivo del servicio. Referencia del pedido. Metadata con identificadores internos mínimos. Página de éxito. Página de cancelación. URL de pago alojada por Stripe." It uses "price_data". "El importe final debe coincidir con el presupuesto aceptado." "No añadas impuestos adicionales al importe acordado."
+- **S2 Business rules**: request §2, verbatim. A link only for "un pedido válido, aceptado, asignado al agente autenticado y pendiente de pago"; the amount comes "exclusivamente de la base de datos"; approval limits are respected; no links for cancelled, paid or refunded orders; one active session per order, reused while it is active; safe renewal of expired links; idempotency keys plus concurrency protection; manual payments are coordinated with Stripe sessions.
+- **S3 Webhook**: request §3. `/api/webhooks/stripe` handles the 5 listed events and verifies Stripe-Signature over the raw body. There is an Origin exception "exclusivamente para el POST del webhook". Every check listed in §3 runs before a payment is confirmed. Repeated, concurrent and out-of-order events are handled, as are partial and full refunds.
+- **S4 Data**: request §4. Reuse agent_payments and add the listed fields. Respect the existing uniqueness constraints. The origin is Stripe, never Gabriel. No card data is stored.
+- **S5 Automatic panel update**: request §5. "Los pagos de prueba nunca deben incrementar los ingresos reales ni afectar los registros fiscales." No official invoices are created automatically.
+- **S6 Vera UI**: request §6. The fields and the 9 visual states are listed verbatim there, along with the "nunca podrá" list.
+- **S7 Admin**: request §7. Integration states: "Sin configurar. Configurado en pruebas. Conexión verificada en pruebas. Configurado en producción. Error de configuración." The payment reference and its economic data appear in Pedidos and Ventas.
+- **S8 Public pages**: request §8, `/pago/exito` and `/pago/cancelado`. The success page distinguishes confirmed from pending. No private data is exposed.
+- **S9 Env**: request §9. `STRIPE_SECRET_KEY= STRIPE_WEBHOOK_SECRET= STRIPE_MODE=test PUBLIC_SITE_URL=`. Keys are validated against the selected mode. No secrets reach the frontend or logs.
+- **S10 Tests**: request §10 lists 16 cases. Vitest with a fake Stripe gateway. Plus an end-to-end guide for the Stripe Sandbox and Stripe CLI.
+- **S11 Constraints**: request §11, verbatim. Plus the standing Agentes constraints (`odd/tasks/agentes.md` S-security) and "Conserva las funcionalidades existentes".
+
+## Decisions
+
+- **D1 Test-mode payments reuse the simulated exclusion.** `agent_payments` has `CHECK (simulated = (provider='simulated'))`, and rebuilding that CHECK would be a destructive migration. A confirmed **test-mode** Stripe payment is therefore stored as `provider='simulated', simulated=1, provider_ref='stripe_test:<pi>'`. Every existing exclusion (metrics, sales, refund guard, `orderPaymentStatus`) keeps test money out of real income with no new code path. The true origin (Stripe, test mode, session, PaymentIntent) lives in `agent_checkout_sessions`. The UI labels those payments "Stripe (prueba)". **Live** payments are `provider='stripe', simulated=0`.
+- **D2 New tables only, no ALTER.**
+  - `agent_checkout_sessions`: one row per link attempt. A partial unique index allows one active row (`creating|open|processing`) per order.
+  - `agent_stripe_events`: one row per event id, for dedupe.
+  - `agent_integration_checks`: the last connection verification per integration and mode.
+- **D3 Authority is the Stripe API, not the event payload.** Each checkout event, and Vera's "Consultar estado", re-fetches the session with the secret key and acts on its current state. This makes out-of-order events harmless. The success page only reads the local DB and never confirms.
+- **D4 Concurrency.**
+  - Generation first claims an active row through the partial index, then calls Stripe with the idempotency key `agent-checkout:<rowId>`. A stale `creating` row retries with the same key, and Stripe returns the same session.
+  - The payment id equals the checkout row id, so a replay never creates a second row.
+  - The one-confirmed-per-order index stops a double charge. A Stripe payment that lands after a manual one becomes `duplicate` (needs Gabriel). It is never auto-refunded.
+- **D5 Manual-payment coordination.** Before Gabriel records a manual or simulated payment, open sessions for that order are expired in Stripe. A `processing` (async) session blocks a manual payment with 409.
+- **D6 Modes.**
+  - `STRIPE_MODE` defaults to `test`.
+  - `live` requires an `sk_live_`/`rk_live_` key **and** a production runtime (`import.meta.env.PROD`); otherwise the integration reports a configuration error and refuses to create links. So nothing charges real money locally, and live is never enabled automatically.
+  - Each key prefix must match its mode. The webhook secret must start with `whsec_`.
+  - An event whose `livemode` differs from the mode is ignored (200, no state change).
+- **D7 Vera's link states** come from the session row plus the payments.
+  - "Enlace generado" means an open session not yet copied. "Esperando pago" means an open session that Vera copied (`shared_at`).
+  - The extra state "Requiere revisión de Gabriel" covers a mismatch or a duplicate.
+- **D8 No taxes on Checkout** (`automatic_tax` off). Tax treatment stays in Autónomo, as before. The Stripe fee is stored and shown, and subtracted from the margin of Stripe sales only.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|----|-------|-------|--------|--------|
+| T1 | S4 S9 S11 | inline | pending | |
+| T2 | S1 S2 S10 | inline | pending | |
+| T3 | S3 S5 S10 | inline | pending | |
+| T4 | S6 | inline | pending | |
+| T5 | S7 | inline | pending | |
+| T6 | S8 S9 S10 | inline | pending | |
+| T7 | all | delegated verifier (high risk: items 2, 4, 5) | pending | |
+
+The tasks in order:
+- **T1**: install the `stripe` SDK, add the config and mode validation, the gateway port (real adapter plus a fake for tests), and the new tables.
+- **T2**: the checkout service (generate, reuse, regenerate, sync), the agent route `/api/agent/payment-links`, and the manual-payment coordination.
+- **T3**: the webhook route, the middleware exemption, event processing and refunds.
+- **T4**: the /dot Pedidos payment block, its states, and the intervention request.
+- **T5**: the admin integration status and verification, plus the payment references and fees in Pedidos and Ventas.
+- **T6**: the `/pago/exito` and `/pago/cancelado` pages, `.env.example`, and the Stripe Sandbox/CLI guide.
+- **T7**: an independent verification of every spec.
+
+## Log
+
+- **L1** (2026-12-19) The user's request, verbatim in `odd/tasks/stripe-checkout-request.md`.

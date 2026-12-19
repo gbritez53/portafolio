@@ -389,6 +389,49 @@ export async function getTurso(): Promise<Client> {
           UNIQUE (provider, provider_ref),
           CHECK (simulated = (provider = 'simulated'))
         )`,
+      // Stripe Checkout links of agent orders: one row per link attempt. The amount is copied from the order on the
+      // server. No card or bank data is stored. payment_id points to the agent_payments row once Stripe confirms.
+      `CREATE TABLE IF NOT EXISTS agent_checkout_sessions (
+          id TEXT PRIMARY KEY,
+          order_id TEXT NOT NULL REFERENCES agent_orders(id),
+          agent_id TEXT NOT NULL REFERENCES agents(id),
+          livemode INTEGER NOT NULL CHECK (livemode IN (0, 1)),
+          amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+          currency TEXT NOT NULL CHECK (currency = 'eur'),
+          status TEXT NOT NULL CHECK (status IN ('creating', 'open', 'processing', 'paid', 'failed', 'expired', 'canceled', 'needs_review')),
+          stripe_session_id TEXT UNIQUE,
+          payment_intent_id TEXT,
+          url TEXT NOT NULL DEFAULT '',
+          payment_id TEXT REFERENCES agent_payments(id),
+          fee_cents INTEGER CHECK (fee_cents IS NULL OR fee_cents >= 0),
+          net_cents INTEGER,
+          review_reason TEXT NOT NULL DEFAULT '',
+          shared_at TEXT,
+          expires_at TEXT,
+          completed_at TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`,
+      // Stripe events already handled (dedupe of repeated deliveries). processed_at NULL: received, not finished.
+      `CREATE TABLE IF NOT EXISTS agent_stripe_events (
+          event_id TEXT PRIMARY KEY,
+          type TEXT NOT NULL,
+          livemode INTEGER NOT NULL CHECK (livemode IN (0, 1)),
+          object_id TEXT NOT NULL DEFAULT '',
+          outcome TEXT NOT NULL DEFAULT '',
+          received_at TEXT NOT NULL,
+          processed_at TEXT
+        )`,
+      // Last connection check of an external integration, per mode. key_fingerprint is a truncated hash, never the key.
+      `CREATE TABLE IF NOT EXISTS agent_integration_checks (
+          integration TEXT NOT NULL,
+          mode TEXT NOT NULL,
+          key_fingerprint TEXT NOT NULL,
+          ok INTEGER NOT NULL CHECK (ok IN (0, 1)),
+          error_code TEXT NOT NULL DEFAULT '',
+          checked_at TEXT NOT NULL,
+          PRIMARY KEY (integration, mode)
+        )`,
       `CREATE TABLE IF NOT EXISTS agent_expenses (
           id TEXT PRIMARY KEY,
           agent_id TEXT NOT NULL REFERENCES agents(id),
@@ -458,6 +501,10 @@ export async function getTurso(): Promise<Client> {
       "CREATE INDEX IF NOT EXISTS agent_deliveries_order_id_idx ON agent_deliveries(order_id)",
       "CREATE INDEX IF NOT EXISTS agent_payments_order_id_idx ON agent_payments(order_id)",
       "CREATE INDEX IF NOT EXISTS agent_payments_agent_id_idx ON agent_payments(agent_id)",
+      // At most one live link per order: creating, open or processing.
+      "CREATE UNIQUE INDEX IF NOT EXISTS agent_checkout_sessions_one_active_idx ON agent_checkout_sessions(order_id) WHERE status IN ('creating', 'open', 'processing')",
+      "CREATE INDEX IF NOT EXISTS agent_checkout_sessions_order_id_idx ON agent_checkout_sessions(order_id)",
+      "CREATE INDEX IF NOT EXISTS agent_checkout_sessions_payment_intent_idx ON agent_checkout_sessions(payment_intent_id)",
       "CREATE INDEX IF NOT EXISTS agent_expenses_agent_id_idx ON agent_expenses(agent_id)",
       "CREATE INDEX IF NOT EXISTS agent_activity_agent_created_idx ON agent_activity(agent_id, created_at)",
       "CREATE INDEX IF NOT EXISTS agent_activity_entity_idx ON agent_activity(entity_type, entity_id)",
