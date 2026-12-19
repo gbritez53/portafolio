@@ -48,10 +48,10 @@ The full verbatim request is in `odd/tasks/stripe-checkout-request.md` (L1). Eac
 | T1 | S4 S9 S11 | inline | done (9+2 tests) | 279cca9 |
 | T2 | S1 S2 S10 | inline | done (8+18 tests) | 24383c0 |
 | T3 | S3 S5 S10 | inline | done (14 tests) | f8fca68 |
-| T4 | S6 | delegated writer (parallel with T5, disjoint surfaces) | pending | |
-| T5 | S7 | delegated writer (parallel with T4, disjoint surfaces) | pending | |
-| T6 | S8 S9 S10 | inline | pending | |
-| T7 | all | delegated verifier (high risk: items 2, 4, 5) | pending | |
+| T4 | S6 | delegated writer (parallel with T5, disjoint surfaces) | done (26 tests) | 988e6c0 |
+| T5 | S7 | delegated writer (parallel with T4, disjoint surfaces) | done (17+7+1 tests) | 4e35930 |
+| T6 | S8 S9 S10 | inline | done (3 tests) | 656b831 |
+| T7 | all | delegated verifier (high risk: items 2, 4, 5) | running | |
 
 The tasks in order:
 - **T1**: install the `stripe` SDK, add the config and mode validation, the gateway port (real adapter plus a fake for tests), and the new tables.
@@ -84,3 +84,8 @@ The tasks in order:
   - Two bugs were found by the T2 tests and fixed: the current link used to be the latest row (it is now the active row when there is one), and a near-expiry link was being reused after it had been closed.
   - The guard tests over agent route names now allowlist only `payment-links.ts`, and they pin that it exposes POST only and rejects confirm, refund, approve and amount actions with 400.
   - npm test: 58 files, 483 tests. tsc: 0 errors.
+- **L3** (2026-12-19) T4–T6 done:
+  - T4 and T5 were written in parallel by two writers with disjoint edit surfaces. The parent checked each diff against its surface before committing.
+  - Seam fix after T5: Ventas subtracted the real Stripe fees from its margin, but the overview metrics did not. `computeMetrics` now takes `stripeFees` (paid links of real payments only), so both margins agree; a test pins it.
+  - T6 added `/pago/exito` (read-only; confirmed, pending or unknown), `/pago/cancelado`, the Stripe section in `.env.example`, `docs/stripe-checkout.md` (sandbox, CLI, production, instructions for Vera) and `local-agents.db*` in `.gitignore`.
+  - npm test: 62 files, 537 tests. tsc: 0 errors.
