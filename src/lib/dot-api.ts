@@ -1,7 +1,7 @@
 // Cliente del espacio /dot (API /api/agent/*). La sesion es solo la cookie HttpOnly del agente:
 // aqui no se guarda ningun token, codigo de invitacion ni frase de acceso.
 import type {
-  AgentActivity, AgentInstruction, AgentIntervention, AgentMetrics, AgentStatus, Deliverable, InterventionUrgency, Level,
+  AgentActivity, AgentCheckout, AgentInstruction, AgentIntervention, AgentMetrics, AgentStatus, Deliverable, InterventionUrgency, Level,
   Opportunity, OpportunityOrigin, OpportunityStatus, Order, Quote, QuoteItem,
 } from "@/types/agents";
 
@@ -145,6 +145,13 @@ export const addDeliverable = (input: { id: string; orderId: string; name: strin
   request<{ deliverable: Deliverable }>("/deliverables", { method: "POST", body: input }).then((r) => r.deliverable);
 export const registerDelivery = (orderId: string, expectedVersion: number, note?: string) =>
   request<{ order: Order }>("/deliveries", { method: "POST", body: { orderId, expectedVersion, note } }).then((r) => r.order);
+
+// Enlaces de pago (Stripe Checkout). El importe lo decide el servidor; aqui solo se pide generar, consultar o avisar de la copia.
+
+export type PaymentLinkAction = "generate" | "refresh" | "shared";
+
+export const paymentLinkAction = (orderId: string, action: PaymentLinkAction) =>
+  request<{ order: Order; checkout: AgentCheckout | null }>("/payment-links", { method: "POST", body: { orderId, action } });
 
 // Intervenciones y actividad
 

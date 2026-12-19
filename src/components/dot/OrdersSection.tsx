@@ -5,6 +5,8 @@ import type { DotWorkspace } from "@/hooks/useDotWorkspace";
 import { addDeliverable, createOrder, registerDelivery, updateOrderProgress } from "@/lib/dot-api";
 import { formatCents, formatDateTime, formatDay, isHttpLink } from "@/lib/dot/format";
 import { deliveryBlock, parseWholeNumber } from "@/lib/dot/rules";
+import { paymentBlockVisible } from "@/lib/dot/payment-link";
+import { PaymentLinkPanel } from "@/components/dot/PaymentLinkPanel";
 import {
   Badge, Callout, cardClass, EmptyState, Field, FormFeedback, inputClass, optionsFrom, primaryButtonClass, Progress, secondaryButtonClass, Section, Select, textareaClass,
 } from "@/components/dot/ui";
@@ -173,6 +175,7 @@ function OrderCard({ order, workspace }: { order: Order; workspace: DotWorkspace
           : "Cobro sin confirmar. Solo Gabriel o el servidor pueden confirmarlo; tú no puedes registrar pagos."}
       </p>
       {order.paymentSimulated && <Callout id={`${prefix}-simulado`} tone="warning" title="Cobro simulado">{SIMULATED_LABEL}</Callout>}
+      {paymentBlockVisible(order) && <PaymentLinkPanel order={order} workspace={workspace} />}
       <Progress id={`${prefix}-barra`} label="Progreso del trabajo" value={order.progressPercent} />
       <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
         <dt className="font-bold text-[var(--muted-strong)]">Entrega prevista</dt><dd className="font-semibold">{formatDay(order.dueOn)}</dd>

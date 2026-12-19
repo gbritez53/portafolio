@@ -29,6 +29,8 @@ export interface DotWorkspace {
   notice: DotNotice | null;
   reload: () => Promise<void>;
   run: <T>(call: () => Promise<T>, success: string) => Promise<ActionResult<T>>;
+  /** Replaces one order with the copy the server returned, without reloading the whole workspace. */
+  updateOrder: (order: Order) => void;
   dismiss: () => void;
 }
 
@@ -85,7 +87,11 @@ export function useDotWorkspace(onUnauthorized: () => void): DotWorkspace {
     }
   }, [reload]);
 
+  const updateOrder = useCallback((order: Order) => {
+    setData((current) => current && { ...current, orders: current.orders.map((item) => (item.id === order.id ? order : item)) });
+  }, []);
+
   const dismiss = useCallback(() => setNotice(null), []);
 
-  return { data, loading, loadError, loadedAt, notice, reload, run, dismiss };
+  return { data, loading, loadError, loadedAt, notice, reload, run, updateOrder, dismiss };
 }
