@@ -5,6 +5,9 @@ import { getTurso } from "@/lib/turso";
 import { listAgents, loadAllSettings, loadExpenses, loadOrders, loadPayments, loadScopedMetrics } from "@/lib/server/agents/queries";
 import { SIMULATED_LABEL, type AgentPayment, type AgentSale, type SalesReport, type SalesTotals } from "@/types/agents";
 
+/** A payment that came through Stripe: live (`stripe`) or test mode (stored as simulated, see D1). */
+const viaStripe = (payment: AgentPayment) => payment.provider === "stripe" || payment.providerRef.startsWith("stripe_test:");
+
 const signed = (payment: AgentPayment) => (payment.kind === "refund" ? -payment.amountCents : payment.amountCents);
 
 function taxSplit(collectedCents: number, vatRateBps: number | null): { taxBaseCents: number | null; vatCents: number | null } {
@@ -18,12 +21,15 @@ function sumTotals(sales: AgentSale[]): SalesTotals {
   const collectedCents = sales.reduce((sum, sale) => sum + sale.collectedCents, 0);
   const commissionsCents = sales.reduce((sum, sale) => sum + sale.commissionsCents, 0);
   const expensesCents = sales.reduce((sum, sale) => sum + sale.expensesCents, 0);
-  return { collectedCents, taxBaseCents: null, vatCents: null, commissionsCents, expensesCents, marginCents: collectedCents - commissionsCents - expensesCents };
+  const stripeFeesCents = stripeFees(sales);
+  return { collectedCents, taxBaseCents: null, vatCents: null, commissionsCents, expensesCents, marginCents: collectedCents - commissionsCents - expensesCents - stripeFeesCents, stripeFeesCents };
 }
+
+const stripeFees = (sales: AgentSale[]) => sales.reduce((sum, sale) => sum + (sale.stripeFeeCents ?? 0), 0);
 
 export async function loadSalesReport(ownerUserId: string): Promise<SalesReport> {
   const database = await getTurso();
-  const [agents, settings, orders, payments, expenses, quoteRows, draftRows] = await Promise.all([
+  const [agents, settings, orders, payments, expenses, quoteRows, draftRows, feeRows] = await Promise.all([
     listAgents(),
     loadAllSettings(),
     loadOrders({ allAgents: true }),
@@ -31,10 +37,13 @@ export async function loadSalesReport(ownerUserId: string): Promise<SalesReport>
     loadExpenses({ allAgents: true }),
     database.execute("SELECT id, number FROM agent_quotes"),
     database.execute({ sql: "SELECT id, source_id FROM autonomo_invoice_drafts WHERE user_id = ? AND source_kind = 'agent_order'", args: [ownerUserId] }),
+    // Fee of each Stripe link that produced a payment, keyed by that payment.
+    database.execute("SELECT payment_id, fee_cents FROM agent_checkout_sessions WHERE payment_id IS NOT NULL AND fee_cents IS NOT NULL"),
   ]);
   const agentNames = new Map(agents.map((agent) => [agent.id, agent.displayName]));
   const quoteNumbers = new Map(quoteRows.rows.map((row) => [String(row.id), String(row.number)]));
   const drafts = new Map(draftRows.rows.map((row) => [String(row.source_id), String(row.id)]));
+  const feeByPayment = new Map(feeRows.rows.map((row) => [String(row.payment_id), Number(row.fee_cents)]));
 
   const sales: AgentSale[] = [];
   for (const order of orders) {
@@ -48,6 +57,9 @@ export async function loadSalesReport(ownerUserId: string): Promise<SalesReport>
     const expensesCents = expenses.filter((expense) => expense.orderId === order.id && !expense.simulated).reduce((sum, expense) => sum + expense.amountCents, 0);
     const draftId = drafts.get(order.id) ?? null;
     const paid = orderPaymentStatus(order.amountCents, confirmed).status === "paid";
+    const charge = own.find((payment) => payment.kind === "payment");
+    // D8: the Stripe fee lowers the margin of Stripe sales only; manual sales keep their own commission as before.
+    const stripeFeeCents = charge && viaStripe(charge) ? feeByPayment.get(charge.id) ?? null : null;
     sales.push({
       orderId: order.id,
       orderCode: order.code,
@@ -60,13 +72,15 @@ export async function loadSalesReport(ownerUserId: string): Promise<SalesReport>
       amountCents: order.amountCents,
       paymentStatus: order.paymentStatus,
       simulated,
-      paidAt: own.find((payment) => payment.kind === "payment")?.confirmedAt ?? null,
+      paidAt: charge?.confirmedAt ?? null,
       collectedCents,
       // Lo simulado nunca tiene importes fiscales.
       ...taxSplit(collectedCents, simulated ? null : settings.get(order.agentId)?.vatRateBps ?? null),
       commissionsCents,
       expensesCents,
-      marginCents: collectedCents - commissionsCents - expensesCents,
+      marginCents: collectedCents - commissionsCents - expensesCents - (stripeFeeCents ?? 0),
+      paymentRef: charge?.providerRef ?? null,
+      stripeFeeCents,
       billingStatus: draftId ? "draft_prepared" : paid ? "ready_for_draft" : "not_collected",
       draftId,
     });
@@ -75,13 +89,17 @@ export async function loadSalesReport(ownerUserId: string): Promise<SalesReport>
   const goalCents = [...settings.values()].reduce((sum, row) => sum + row.goalCents, 0);
   const rates = new Set([...settings.values()].map((row) => row.vatRateBps));
   const metrics = await loadScopedMetrics({ allAgents: true }, goalCents, rates.size === 1 ? [...rates][0] : null);
+  const realSales = sales.filter((sale) => !sale.simulated);
+  const realStripeFees = stripeFees(realSales);
   return {
     real: {
       totals: {
         collectedCents: metrics.collectedCents, taxBaseCents: metrics.taxBaseCents, vatCents: metrics.vatCents,
-        commissionsCents: metrics.commissionsCents, expensesCents: metrics.expensesCents, marginCents: metrics.marginCents,
+        commissionsCents: metrics.commissionsCents, expensesCents: metrics.expensesCents,
+        // metrics.marginCents already subtracts the real Stripe fees (computeMetrics), so overview and Ventas agree.
+        marginCents: metrics.marginCents, stripeFeesCents: realStripeFees,
       },
-      sales: sales.filter((sale) => !sale.simulated),
+      sales: realSales,
     },
     simulated: { label: SIMULATED_LABEL, totals: sumTotals(sales.filter((sale) => sale.simulated)), sales: sales.filter((sale) => sale.simulated) },
     note: "La base imponible y el IVA solo se muestran cuando el tipo de IVA está configurado; no se inventan importes fiscales. Un borrador preparado no es una factura emitida.",

@@ -14,6 +14,7 @@ import {
   listInstructions,
   listIntegrations,
   updateInstruction,
+  verifyIntegration,
   updateSettings,
   type AccessAction,
   type AccessAgent,
@@ -23,7 +24,16 @@ import { bpsToInput, centsToInput, formatCents, formatDateTime, formatDay, parse
 import { AGENT_ACCESS_NOTE, AGENT_STATUS_LABELS, type AgentInstruction, type AgentSettings, type AgentStatus, type IntegrationState } from "@/types/agents";
 
 const accessTone: Record<AgentStatus, Tone> = { pending: "warning", active: "success", suspended: "danger" };
-const integrationTone: Record<IntegrationState, Tone> = { local_only: "simulated", disabled: "neutral", not_configured: "neutral", not_connected: "neutral" };
+const integrationTone: Record<IntegrationState, Tone> = {
+  local_only: "simulated",
+  disabled: "neutral",
+  not_configured: "neutral",
+  not_connected: "neutral",
+  test_configured: "warning",
+  test_verified: "success",
+  live_configured: "success",
+  config_error: "danger",
+};
 
 type Invitation = NonNullable<AccessResult["invitation"]>;
 
@@ -88,7 +98,7 @@ export function SettingsView({ admin, showToast }: AgentsViewProps) {
                 <PermissionList title="No puede" items={report.permissions.denied} allowed={false} />
               </div>
             </Panel>
-            <IntegrationsPanel admin={admin} />
+            <IntegrationsPanel admin={admin} showToast={showToast} />
           </div>
         )}
       </ResourceView>
@@ -495,10 +505,24 @@ function PermissionList({ title, items, allowed }: { title: string; items: strin
   );
 }
 
-function IntegrationsPanel({ admin }: { admin: AgentsViewProps["admin"] }) {
+function IntegrationsPanel({ admin, showToast }: { admin: AgentsViewProps["admin"]; showToast: AgentsViewProps["showToast"] }) {
   const integrations = useAgentsResource(admin.enabled, listIntegrations, `integrations:${admin.revision}`, admin.handleError);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyError, setVerifyError] = useState("");
+
+  // The check runs on the server with its own key; the list reloads afterwards through admin.run.
+  const verifyStripe = async () => {
+    setVerifying(true);
+    setVerifyError("");
+    const result = await admin.run(() => verifyIntegration("stripe"));
+    setVerifying(false);
+    if (!result.ok) return setVerifyError(result.error);
+    if (result.value.verified) showToast("Conexión con Stripe verificada");
+    else setVerifyError(result.value.error ?? "Stripe no ha aceptado la comprobación.");
+  };
+
   return (
-    <Panel title="Integraciones" description="Estado real: no se consulta ningún servicio externo." id="agents-integrations">
+    <Panel title="Integraciones" description="Estado real de la configuración del servidor. Stripe solo se consulta al pulsar «Verificar conexión»." id="agents-integrations">
       <ResourceView resource={integrations} isEmpty={(list) => list.length === 0} empty={<EmptyState icon={Plug} title="Sin integraciones" />}>
         {(list) => (
           <ul className="grid gap-2.5 md:grid-cols-2">
@@ -508,7 +532,15 @@ function IntegrationsPanel({ admin }: { admin: AgentsViewProps["admin"] }) {
                   <p className="font-extrabold text-[var(--ink)]">{item.name}</p>
                   <Badge tone={integrationTone[item.status]}>{item.statusLabel}</Badge>
                 </div>
-                <p className="text-sm text-[var(--muted-strong)]">{item.description}</p>
+                <p className="break-words text-sm text-[var(--muted-strong)]">{item.description}</p>
+                {item.id === "stripe" && item.canVerify && (
+                  <div className="mt-3 space-y-2">
+                    <button type="button" onClick={verifyStripe} disabled={verifying} className={smallButtonClass}>
+                      <ShieldCheck aria-hidden="true" className="size-4" /> {verifying ? "Verificando…" : "Verificar conexión"}
+                    </button>
+                    <InlineError message={verifyError} />
+                  </div>
+                )}
               </li>
             ))}
           </ul>

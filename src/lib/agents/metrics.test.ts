@@ -89,6 +89,18 @@ describe("agent metrics", () => {
     expect(metrics.pendingIncomeCents).toBe(0);
   });
 
+  it("subtracts the real Stripe fee of real payments from the margin, never the fee of a test payment", () => {
+    const metrics = computeMetrics(base({
+      payments: [
+        { id: "p-live", orderId: "o1", kind: "payment", status: "confirmed", simulated: false, amountCents: 5000, commissionCents: 0 },
+        { id: "p-test", orderId: "o2", kind: "payment", status: "confirmed", simulated: true, amountCents: 4000, commissionCents: 0 },
+      ],
+      stripeFees: [{ paymentId: "p-live", feeCents: 100 }, { paymentId: "p-test", feeCents: 85 }],
+    }));
+    expect(metrics.collectedCents).toBe(5000);
+    expect(metrics.marginCents).toBe(4900);
+  });
+
   it("has no conversion rate before the first quote is sent", () => {
     expect(computeMetrics(base()).conversionRate).toBeNull();
   });

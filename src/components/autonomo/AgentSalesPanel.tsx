@@ -118,9 +118,10 @@ export function AgentSalesPanel({ sales }: { sales: AgentSalesController }) {
           <p className="text-xs text-[var(--muted-strong)]">
             {sale.orderCode} · {sale.quoteNumber} · {sale.agentName}{paid && ` · Cobrado el ${paid}`}
           </p>
+          {sale.paymentRef && <p className="break-all text-xs text-[var(--muted-strong)]">Referencia del pago: <span className="font-mono">{sale.paymentRef}</span></p>}
           <p className="mt-1 text-xs tabular-nums text-[var(--muted-strong)]">
             {sale.taxBaseCents !== null && sale.vatCents !== null && <>Base {formatAmount(sale.taxBaseCents)} · IVA {formatAmount(sale.vatCents)} · </>}
-            Comisiones {formatAmount(sale.commissionsCents)} · Gastos {formatAmount(sale.expensesCents)} · Margen <b className="text-[var(--ink)]">{formatAmount(sale.marginCents)}</b>
+            Comisiones {formatAmount(sale.commissionsCents)} · {sale.stripeFeeCents != null && <>Comisión de Stripe {formatAmount(sale.stripeFeeCents)} · </>}Gastos {formatAmount(sale.expensesCents)} · Margen <b className="text-[var(--ink)]">{formatAmount(sale.marginCents)}</b>
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2 sm:flex-col sm:items-end">
@@ -238,6 +239,8 @@ function TotalsGrid({ totals }: { totals: SalesTotals }) {
     ["Base", totals.taxBaseCents],
     ["IVA", totals.vatCents],
     ["Comisiones", totals.commissionsCents],
+    // Only when there are Stripe sales: the fee is already subtracted from the margin.
+    ["Comisiones de Stripe", totals.stripeFeesCents ? totals.stripeFeesCents : null],
     ["Gastos", totals.expensesCents],
     ["Margen", totals.marginCents],
   ];

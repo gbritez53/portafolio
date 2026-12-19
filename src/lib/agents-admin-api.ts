@@ -122,6 +122,16 @@ export const listExpenses = (filters: { agentId?: string; orderId?: string }, si
 export const listIntegrations = (signal?: AbortSignal) =>
   request<{ integrations: IntegrationStatus[] }>("integrations", { signal }).then((r) => r.integrations);
 
+export interface IntegrationCheckResult {
+  verified: boolean;
+  /** Safe message from the server when Stripe rejected the check; never a key or a raw Stripe payload. */
+  error?: string;
+  integrations: IntegrationStatus[];
+}
+
+/** Owner-only: one authenticated call to Stripe with the server key. A 409 means the configuration is incomplete. */
+export const verifyIntegration = (id: "stripe") => request<IntegrationCheckResult>("integrations", send("POST", { action: "verify", id }));
+
 // Escrituras (ids generados en el cliente para reintentos idempotentes; expectedVersion donde la API lo pide)
 
 export const decideApproval = (body: {

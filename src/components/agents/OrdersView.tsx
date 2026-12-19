@@ -1,19 +1,43 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, FlaskConical, Package, ReceiptText, Undo2 } from "lucide-react";
+import { ChevronDown, CreditCard, FlaskConical, Package, ReceiptText, Undo2 } from "lucide-react";
 import type { AgentsViewProps } from "@/components/agents/AgentsPage";
-import { ActivityTimeline, Badge, Details, EmptyState, ErrorState, ExternalUrl, FilterChips, InlineError, Panel, paymentTone, ProgressBar, ResourceView, smallButtonClass, smallPrimaryButtonClass, TextBlock, workTone } from "@/components/agents/ui";
+import { ActivityTimeline, Badge, Details, EmptyState, ErrorState, ExternalUrl, FilterChips, InlineError, Panel, paymentTone, ProgressBar, ResourceView, smallButtonClass, smallPrimaryButtonClass, TextBlock, workTone, type Tone } from "@/components/agents/ui";
 import { FinanceDialog, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from "@/components/finances/FinanceDialog";
 import { useAgentsResource, type CommandResult } from "@/hooks/useAgentsAdmin";
 import { confirmPayment, listIntegrations, listOrders, listQuotes, refundPayment, simulatePayment, type PaymentResult } from "@/lib/agents-admin-api";
 import { centsToInput, formatCents, formatDateTime, formatDay, parseEurosInput, safeExternalUrl } from "@/lib/agents-admin/format";
 import { countBy } from "@/lib/agents-admin/filters";
 import { refundableCents } from "@/lib/agents-admin/payments";
-import { ORDER_PAYMENT_STATUS_LABELS, ORDER_WORK_STATUS_LABELS, PAYMENT_PROVIDER_LABELS, SIMULATED_LABEL, type OrderPaymentStatus, type OrderWorkStatus, type OwnerOrder } from "@/types/agents";
+import { paidThroughStripe, paymentProviderLabel, reviewReasonLabel, stripeModeLabel } from "@/lib/agents-admin/stripe";
+import {
+  ORDER_PAYMENT_STATUS_LABELS,
+  ORDER_WORK_STATUS_LABELS,
+  PAYMENT_LINK_STATE_LABELS,
+  SIMULATED_LABEL,
+  type OrderPaymentStatus,
+  type OrderWorkStatus,
+  type OwnerCheckout,
+  type OwnerOrder,
+  type PaymentLinkState,
+} from "@/types/agents";
 
 const WORK_STATUSES: OrderWorkStatus[] = ["pending", "in_progress", "ready", "delivered", "cancelled"];
 const PAYMENT_STATUSES: OrderPaymentStatus[] = ["unpaid", "paid", "refunded"];
 
 type PaymentAction = "confirm" | "refund" | "simulate";
+
+const linkTone: Record<PaymentLinkState, Tone> = {
+  not_generated: "neutral",
+  generated: "info",
+  awaiting_payment: "info",
+  processing: "warning",
+  paid: "success",
+  failed: "danger",
+  expired: "neutral",
+  partially_refunded: "warning",
+  refunded: "danger",
+  needs_review: "danger",
+};
 
 export function OrdersView({ admin, agentNames, showToast }: AgentsViewProps) {
   const orders = useAgentsResource(admin.enabled, (signal) => listOrders({}, signal), `orders:${admin.revision}`, admin.handleError);
@@ -190,7 +214,7 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
                 {order.payments.map((item) => (
                   <li key={item.id} className="flex flex-wrap items-center gap-2">
                     <span className="font-bold">{item.kind === "refund" ? "Devolución" : "Cobro"} {item.kind === "refund" ? "−" : ""}{formatCents(item.amountCents)}</span>
-                    <Badge tone={item.simulated ? "simulated" : "success"}>{PAYMENT_PROVIDER_LABELS[item.provider]}</Badge>
+                    <Badge tone={item.simulated ? "simulated" : "success"}>{paymentProviderLabel(item)}</Badge>
                     {item.commissionCents > 0 && <span className="text-xs text-[var(--muted-strong)]">Comisión {formatCents(item.commissionCents)}</span>}
                     <span className="text-xs text-[var(--muted-strong)]">{formatDateTime(item.confirmedAt ?? item.createdAt)}</span>
                     {item.note && <span className="w-full text-xs text-[var(--muted-strong)]">«{item.note}»</span>}
@@ -199,6 +223,8 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
               </ul>
             )}
           </div>
+
+          {order.checkouts.length > 0 && <CheckoutList checkouts={order.checkouts} />}
 
           <div className="flex flex-wrap gap-2">
             {canCharge && <button type="button" onClick={() => onAction("confirm")} className={smallPrimaryButtonClass}><ReceiptText aria-hidden="true" className="size-4" /> Registrar cobro</button>}
@@ -213,6 +239,42 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
         </div>
       )}
     </li>
+  );
+}
+
+/** Stripe links of the order, newest first, with the references and the fee the server already stored. */
+function CheckoutList({ checkouts }: { checkouts: OwnerCheckout[] }) {
+  return (
+    <div>
+      <h3 className="mb-2 flex items-center gap-2 text-sm font-extrabold text-[var(--ink)]"><CreditCard aria-hidden="true" className="size-4" /> Enlaces de pago de Stripe</h3>
+      <ul className="space-y-2.5">
+        {[...checkouts].reverse().map((checkout) => (
+          <li key={checkout.id} className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 text-sm">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
+              <Badge tone={linkTone[checkout.state]}>{PAYMENT_LINK_STATE_LABELS[checkout.state]}</Badge>
+              <Badge tone={checkout.livemode ? "info" : "simulated"}>{stripeModeLabel(checkout.livemode)}</Badge>
+              <span className="font-bold tabular-nums">{formatCents(checkout.amountCents)}</span>
+            </div>
+            <Details
+              items={[
+                ["Sesión de Checkout", <span className="break-all font-mono text-xs">{checkout.stripeSessionId ?? "—"}</span>],
+                ["PaymentIntent", <span className="break-all font-mono text-xs">{checkout.paymentIntentId ?? "—"}</span>],
+                ["Comisión de Stripe", formatCents(checkout.feeCents)],
+                ["Importe neto", formatCents(checkout.netCents)],
+                ["Caduca", formatDateTime(checkout.expiresAt)],
+                ["Creado", formatDateTime(checkout.createdAt)],
+                ...(checkout.refundedCents > 0 ? [["Reembolsado en Stripe", formatCents(checkout.refundedCents)] as [string, string]] : []),
+              ]}
+            />
+            {checkout.state === "needs_review" && (
+              <p className="mt-2 rounded-xl bg-[var(--danger-soft)] px-3 py-2 text-xs font-bold text-[var(--danger-text)]">
+                {reviewReasonLabel(checkout.reviewReason) || "Revisa este cobro en Stripe."}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -249,6 +311,9 @@ function ConfirmPaymentDialog({ order, onClose, onSubmit }: { order: OwnerOrder;
         <p className="rounded-2xl bg-[var(--surface-muted)] p-3 text-sm text-[var(--ink)]">
           Confirmas que has recibido <strong>{formatCents(order.amountCents)}</strong> de {order.clientName}. El importe lo fija el servidor desde el pedido. Cuenta como ingreso real.
         </p>
+        {order.checkouts.some((checkout) => checkout.state === "generated" || checkout.state === "awaiting_payment") && (
+          <p className="text-xs text-[var(--muted-strong)]">El enlace de pago de Stripe abierto se cerrará antes de registrar el cobro, para que el cliente no pueda pagar dos veces.</p>
+        )}
         <div>
           <label htmlFor="payment-commission" className={labelClass}>Comisión de la pasarela (€, opcional)</label>
           <input id="payment-commission" inputMode="decimal" value={commission} onChange={(event) => setCommission(event.target.value)} placeholder="0,00" className={inputClass} />
@@ -265,6 +330,24 @@ function ConfirmPaymentDialog({ order, onClose, onSubmit }: { order: OwnerOrder;
 }
 
 function RefundDialog({ order, onClose, onSubmit }: { order: OwnerOrder; onClose: () => void; onSubmit: (input: { id: string; amountCents: number; note?: string }) => Promise<string> }) {
+  // A Stripe charge is refunded in Stripe; the webhook records the refund, so no manual form is offered.
+  if (paidThroughStripe(order.payments)) {
+    return (
+      <FinanceDialog title="Registrar devolución" eyebrow={order.code} onClose={onClose}>
+        <div className="space-y-4 px-5 py-5 sm:px-7">
+          <p className="flex items-start gap-2 rounded-2xl bg-[var(--surface-muted)] p-3 text-sm text-[var(--ink)]">
+            <CreditCard aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            <span>Este cobro se hizo con Stripe. Devuélvelo desde Stripe; se registrará solo.</span>
+          </p>
+          <button type="button" onClick={onClose} className={secondaryButtonClass}>Cerrar</button>
+        </div>
+      </FinanceDialog>
+    );
+  }
+  return <ManualRefundDialog order={order} onClose={onClose} onSubmit={onSubmit} />;
+}
+
+function ManualRefundDialog({ order, onClose, onSubmit }: { order: OwnerOrder; onClose: () => void; onSubmit: (input: { id: string; amountCents: number; note?: string }) => Promise<string> }) {
   const max = refundableCents(order.payments);
   const [id] = useState(() => window.crypto.randomUUID());
   const [amount, setAmount] = useState(centsToInput(max));

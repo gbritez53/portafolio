@@ -527,6 +527,10 @@ export interface AgentSale {
   commissionsCents: number;
   expensesCents: number;
   marginCents: number;
+  /** providerRef of the confirmed payment (PaymentIntent for Stripe, "stripe_test:<pi>" in test mode). */
+  paymentRef: string | null;
+  /** Stripe fee of the paid link of this order; null when the sale was not paid through Stripe or Stripe has not reported it. */
+  stripeFeeCents: number | null;
   billingStatus: BillingStatus;
   /** Borrador privado del propietario (Autonomo) vinculado a esta venta. */
   draftId: string | null;
@@ -539,6 +543,8 @@ export interface SalesTotals {
   commissionsCents: number;
   expensesCents: number;
   marginCents: number;
+  /** Stripe fees of the sales in this bucket (already subtracted from marginCents). */
+  stripeFeesCents: number;
 }
 
 export interface SalesReport {
@@ -547,12 +553,24 @@ export interface SalesReport {
   note: string;
 }
 
-export type IntegrationState = "local_only" | "disabled" | "not_configured" | "not_connected";
+export type IntegrationState =
+  | "local_only"
+  | "disabled"
+  | "not_configured"
+  | "not_connected"
+  | "test_configured"
+  | "test_verified"
+  | "live_configured"
+  | "config_error";
 export const INTEGRATION_STATE_LABELS: Record<IntegrationState, string> = {
   local_only: "Solo pruebas locales",
   disabled: "Desactivado en producción",
   not_configured: "No configurado",
   not_connected: "No conectado",
+  test_configured: "Configurado en pruebas",
+  test_verified: "Conexión verificada en pruebas",
+  live_configured: "Configurado en producción",
+  config_error: "Error de configuración",
 };
 
 export interface IntegrationStatus {
@@ -561,6 +579,10 @@ export interface IntegrationStatus {
   status: IntegrationState;
   statusLabel: string;
   description: string;
+  /** true: the owner can run a connection check now (configuration complete). */
+  canVerify?: boolean;
+  /** ISO instant of the last connection check of the current key, if any. */
+  checkedAt?: string | null;
 }
 
 /** Borradores privados de Autonomo: cifrados en el navegador con la DEK; el servidor nunca los descifra. */

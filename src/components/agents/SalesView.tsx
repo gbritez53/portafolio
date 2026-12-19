@@ -53,6 +53,7 @@ function TotalsGrid({ totals }: { totals: SalesTotals }) {
       {totals.taxBaseCents !== null && <Stat label="Base imponible" value={formatCents(totals.taxBaseCents)} />}
       {totals.vatCents !== null && <Stat label="IVA" value={formatCents(totals.vatCents)} />}
       <Stat label="Comisiones" value={formatCents(totals.commissionsCents)} />
+      {totals.stripeFeesCents > 0 && <Stat label="Comisiones de Stripe" value={formatCents(totals.stripeFeesCents)} />}
       <Stat label="Gastos asociados" value={formatCents(totals.expensesCents)} />
       <Stat label="Margen estimado" value={formatCents(totals.marginCents)} />
     </dl>
@@ -68,6 +69,7 @@ function SalesList({ sales }: { sales: AgentSale[] }) {
             <div className="min-w-0">
               <p className="font-extrabold text-[var(--ink)]">{sale.orderCode} · {sale.clientName}</p>
               <p className="text-xs text-[var(--muted-strong)]">{sale.service} · {sale.quoteNumber} · {sale.agentName} · Cobrado {formatDateTime(sale.paidAt)}</p>
+              {sale.paymentRef && <p className="break-all text-xs text-[var(--muted-strong)]">Referencia del pago: <span className="font-mono">{sale.paymentRef}</span></p>}
             </div>
             <Badge tone={billingTone[sale.billingStatus]}>{BILLING_STATUS_LABELS[sale.billingStatus]}</Badge>
           </div>
@@ -76,6 +78,7 @@ function SalesList({ sales }: { sales: AgentSale[] }) {
             {sale.taxBaseCents !== null && <Figure label="Base imponible" value={formatCents(sale.taxBaseCents)} />}
             {sale.vatCents !== null && <Figure label="IVA" value={formatCents(sale.vatCents)} />}
             <Figure label="Comisiones" value={formatCents(sale.commissionsCents)} />
+            {sale.stripeFeeCents !== null && <Figure label="Comisión de Stripe" value={formatCents(sale.stripeFeeCents)} />}
             <Figure label="Gastos" value={formatCents(sale.expensesCents)} />
             <Figure label="Margen" value={formatCents(sale.marginCents)} />
           </dl>

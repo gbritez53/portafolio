@@ -5,7 +5,9 @@ import type { AgentMetrics, OrderWorkStatus, QuoteStatus } from "@/types/agents"
 export interface MetricsInput {
   goalCents: number;
   vatRateBps: number | null;
-  payments: Array<PaymentLike & { orderId: string; commissionCents: number }>;
+  payments: Array<PaymentLike & { id?: string; orderId: string; commissionCents: number }>;
+  /** Real Stripe fees of paid links (agent_checkout_sessions), by payment id. Only those of real payments count. */
+  stripeFees?: Array<{ paymentId: string; feeCents: number }>;
   expenses: Array<{ amountCents: number; simulated: boolean }>;
   quotes: Array<{ status: QuoteStatus; sentAt: string | null }>;
   orders: Array<{ id: string; amountCents: number; workStatus: OrderWorkStatus }>;
@@ -20,6 +22,8 @@ export function computeMetrics(input: MetricsInput): AgentMetrics {
 
   const collectedCents = real.reduce((sum, payment) => sum + signed(payment), 0);
   const commissionsCents = real.reduce((sum, payment) => sum + payment.commissionCents, 0);
+  const realPaymentIds = new Set(real.filter((payment) => payment.kind === "payment" && payment.id).map((payment) => payment.id));
+  const stripeFeesCents = (input.stripeFees ?? []).filter((fee) => realPaymentIds.has(fee.paymentId)).reduce((sum, fee) => sum + fee.feeCents, 0);
   const expensesCents = input.expenses.filter((expense) => !expense.simulated).reduce((sum, expense) => sum + expense.amountCents, 0);
 
   // Ingresos pendientes: lo que falta cobrar de verdad en pedidos no cancelados (un cobro simulado no lo reduce).
@@ -47,7 +51,7 @@ export function computeMetrics(input: MetricsInput): AgentMetrics {
     vatCents: taxBaseCents === null ? null : collectedCents - taxBaseCents,
     commissionsCents,
     expensesCents,
-    marginCents: collectedCents - commissionsCents - expensesCents,
+    marginCents: collectedCents - commissionsCents - expensesCents - stripeFeesCents,
     pendingIncomeCents,
     quotesSent,
     salesClosed,

@@ -141,13 +141,15 @@ export async function loadMetrics(agentId: string): Promise<AgentMetrics> {
 export async function loadScopedMetrics(scope: AgentScope, goalCents: number, vatRateBps: number | null): Promise<AgentMetrics> {
   const database = await getTurso();
   const where = scoped(scope);
-  const [payments, expenses, quotes, orders] = await database.batch([
+  const [payments, expenses, quotes, orders, fees] = await database.batch([
     { sql: `SELECT * FROM agent_payments WHERE ${where.sql}`, args: where.args },
     { sql: `SELECT * FROM agent_expenses WHERE ${where.sql}`, args: where.args },
     { sql: `SELECT status, sent_at FROM agent_quotes WHERE ${where.sql}`, args: where.args },
     { sql: `SELECT id, amount_cents, work_status FROM agent_orders WHERE ${where.sql}`, args: where.args },
+    { sql: `SELECT payment_id, fee_cents FROM agent_checkout_sessions WHERE ${where.sql} AND status = 'paid' AND payment_id IS NOT NULL AND fee_cents IS NOT NULL`, args: where.args },
   ], "read");
   return computeMetrics({
+    stripeFees: fees.rows.map((row) => ({ paymentId: String(row.payment_id), feeCents: Number(row.fee_cents) })),
     goalCents,
     vatRateBps,
     payments: payments.rows.map(rowToPayment),
