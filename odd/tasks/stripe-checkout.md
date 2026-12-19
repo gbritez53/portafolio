@@ -45,11 +45,11 @@ The full verbatim request is in `odd/tasks/stripe-checkout-request.md` (L1). Eac
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S4 S9 S11 | inline | pending | |
-| T2 | S1 S2 S10 | inline | pending | |
-| T3 | S3 S5 S10 | inline | pending | |
-| T4 | S6 | inline | pending | |
-| T5 | S7 | inline | pending | |
+| T1 | S4 S9 S11 | inline | done (9+2 tests) | 279cca9 |
+| T2 | S1 S2 S10 | inline | done (8+18 tests) | 24383c0 |
+| T3 | S3 S5 S10 | inline | done (14 tests) | f8fca68 |
+| T4 | S6 | delegated writer (parallel with T5, disjoint surfaces) | pending | |
+| T5 | S7 | delegated writer (parallel with T4, disjoint surfaces) | pending | |
 | T6 | S8 S9 S10 | inline | pending | |
 | T7 | all | delegated verifier (high risk: items 2, 4, 5) | pending | |
 
@@ -62,6 +62,25 @@ The tasks in order:
 - **T6**: the `/pago/exito` and `/pago/cancelado` pages, `.env.example`, and the Stripe Sandbox/CLI guide.
 - **T7**: an independent verification of every spec.
 
+## API contract for the UI (T4/T5)
+
+- Agent: `POST /api/agent/payment-links` with body `{ orderId, action: "generate" | "refresh" | "shared" }`.
+  - On success it returns `{ order, checkout }`: 201 when a link was created, 200 otherwise.
+  - On error it returns `{ error, code }`. The codes are `stripe_unavailable` 503, `not_found` 404, `no_link` 404, `order_cancelled`, `already_paid`, `order_refunded`, `invalid_amount`, `quote_not_accepted`, `approval_required`, `amount_mismatch`, `payment_processing`, `link_in_progress`, `link_canceled` and `no_open_link` (all 409), and `stripe_error` 502.
+- `Order.checkout: AgentCheckout | null` is in every agent order payload (`GET /api/agent/orders`).
+  - Fields: `{ id, status, state, livemode, amountCents, url, expiresAt, sharedAt, completedAt, createdAt, refundedCents }`.
+  - `state` is a `PaymentLinkState`, with labels in `PAYMENT_LINK_STATE_LABELS`.
+  - `url` is non-null only while the state is generated or awaiting_payment.
+- `paymentLinkActions(state, order)` in `src/lib/agents/checkout.ts` returns `{ generate, copy, refresh }`.
+- Intervention request: the existing `POST /api/agent/interventions` with `{ id, message, urgency?, entityType: "order", entityId }`.
+- Owner: `OwnerOrder.checkouts: OwnerCheckout[]` adds `stripeSessionId`, `paymentIntentId`, `paymentId`, `feeCents`, `netCents` and `reviewReason`. `REVIEW_REASONS` lives in `src/lib/server/agents/payments/checkout.ts`; it is server-only, so the UI needs its own copy of the labels.
+- `AgentPayment`: a Stripe payment has `provider` set to `stripe` (live), or to `simulated` with a `providerRef` starting with `stripe_test:` (test mode). `confirmedBy` is not exposed.
+
 ## Log
 
 - **L1** (2026-12-19) The user's request, verbatim in `odd/tasks/stripe-checkout-request.md`.
+- **L2** (2026-12-19) Progress on T1–T3:
+  - Built inline, test-first. RED was observed for every new module before it was implemented.
+  - Two bugs were found by the T2 tests and fixed: the current link used to be the latest row (it is now the active row when there is one), and a near-expiry link was being reused after it had been closed.
+  - The guard tests over agent route names now allowlist only `payment-links.ts`, and they pin that it exposes POST only and rejects confirm, refund, approve and amount actions with 400.
+  - npm test: 58 files, 483 tests. tsc: 0 errors.
