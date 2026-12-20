@@ -17,9 +17,9 @@ Assumptions (marked): A1 "Enlace cancelado" becomes its own link state (`cancele
 
 ## Tasks
 
-- [ ] T1 S2 S4 S5 — server: `canceled` state, owner URL only while payable, payment origin + confirmation channel, origin of sales, obsolete texts. Route: inline (no writer reason). Commit: —
-- [ ] T2 S1 S3 S4 S6 — UI: open/copy actions, link states, internal simulation button and warning, origin badges in Pedidos, Ventas and Actividad (admin and /dot). Route: inline. Commit: —
-- [ ] T3 S7 — docs (`docs/stripe-checkout.md`). Route: inline. Commit: —
+- [x] T1 S2 S4 S5 — server: `canceled` state, owner URL only while payable, payment origin + confirmation channel, origin of sales, obsolete texts. Route: inline (no writer reason). RED observed (13 failing + expired-URL leak), GREEN. Commit: 4e1076f
+- [x] T2 S1 S3 S4 S6 — UI: open/copy actions, link states, internal simulation button and warning, origin badges in Pedidos, Ventas and Actividad (admin and /dot). Route: inline. Tests written after the components: RED not observed separately. Commit: e8d3032
+- [x] T3 S7 — docs (`docs/stripe-checkout.md` §4, §5, §7, new §10). Route: inline. Commit: (this docs commit)
 - [ ] T4 S1–S7 — independent verifier (Risk items 2 and 3: owner link exposure, Vera link-state contract). Route: delegated verifier. Commit: —
 
 ## Log
@@ -141,3 +141,5 @@ Assumptions (marked): A1 "Enlace cancelado" becomes its own link state (`cancele
 > Al finalizar, explícame los cambios realizados, las pruebas ejecutadas y cualquier limitación pendiente.
 
 - **L2 (exploration):** the owner API already sends `url` for every link (`queries.ts` `loadOwnerOrders` overrides the payable-only rule); the server clears `url` when a link leaves `open`. `canceled` is folded into `expired` by `paymentLinkState`. Stripe Sandbox confirmations are stored as `provider = 'simulated'` with `stripe_test:` refs and log `payment.simulated` by actor `system`, the same action an owner internal simulation logs (actor `owner`), so activity origin is derivable from existing rows. All Stripe confirmations write `confirmed_by = 'stripe'` today; nothing reads that column. Only `webhook.ts` reaches `applySnapshot` from a webhook; every other caller reads the session from the Stripe API.
+- **L3 (T1–T3 evidence):** focused tests 59/59 after T1; full suite 657/657 after T2; `npx tsc --noEmit --ignoreDeprecations 6.0` exit 0 (plain `npx tsc --noEmit` stops at TS5101 on the deprecated `baseUrl`, a pre-existing config warning). Updated existing expectations, all caused by requested changes: `confirmed_by` `stripe` → `stripe:webhook`/`stripe:sync`; the live-mode switch now shows `canceled`; the delivery evidence text no longer says «simulado (pruebas locales)»; label renames «Pago en procesamiento», «Reembolso completo».
+

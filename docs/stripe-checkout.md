@@ -51,7 +51,7 @@ Cada pedido queda marcado al crearse, según el entorno, y la marca no cambia nu
 | Dónde se crea el pedido | Tipo | Qué cobros admite |
 |---|---|---|
 | Production (`VERCEL_ENV=production`) | **Real** | Stripe live y cobros manuales |
-| Preview o desarrollo local (ver sección 9) | **De prueba** | Solo Stripe en modo prueba y pagos simulados; un cobro manual real se rechaza |
+| Preview o desarrollo local (ver sección 9) | **De prueba** | Solo Stripe Sandbox (modo prueba) y la simulación interna; un cobro manual real se rechaza |
 | Entorno no verificado (sección 9) | **Real** | Ninguno desde el agente: sus escrituras comerciales y los enlaces de pago se detienen |
 
 - Un pago simulado o de prueba **nunca** desbloquea la entrega de un pedido real, y un pedido de prueba **nunca** admite un cobro manual real. Lo impiden las reglas del servidor y también la base de datos (triggers), aunque fallara el código.
@@ -99,10 +99,11 @@ Otros casos que puedes probar:
 | Tarjeta rechazada | `4000 0000 0000 0002`: Stripe no completa la sesión y el enlace sigue abierto. |
 | Abandono | En la página de Stripe pulsa volver: llegas a `/pago/cancelado` sin cargo. |
 | Enlace caducado | `stripe checkout sessions expire cs_test_...`. Vera verá *Enlace caducado* y podrá pulsar **Regenerar enlace caducado**. |
-| Pago asíncrono (SEPA) | Activa SEPA en el Dashboard (métodos de pago) y usa un IBAN de prueba de la documentación de Stripe. Verás *Procesando pago* y, después, *Pago confirmado* o *Pago fallido*. |
+| Pago asíncrono (SEPA) | Activa SEPA en el Dashboard (métodos de pago) y usa un IBAN de prueba de la documentación de Stripe. Verás *Pago en procesamiento* y, después, *Pago confirmado* o *Pago fallido*. |
 | Devolución parcial | `stripe refunds create --payment-intent=pi_... --amount=1000`. Vera verá *Reembolso parcial*. |
-| Devolución completa | Devuelve el resto, o todo desde el Dashboard. Vera verá *Reembolsado*. |
-| Cobro manual con enlace abierto | Como Gabriel, en **Agentes → Pedidos**, registra el cobro a mano. El enlace de Stripe se anula antes, y el cliente ya no puede pagarlo. |
+| Devolución completa | Devuelve el resto, o todo desde el Dashboard. Vera verá *Reembolso completo*. |
+| Cobro manual con enlace abierto | Como Gabriel, en **Agentes → Pedidos**, registra el cobro a mano. El enlace de Stripe se anula antes, y el cliente ya no puede pagarlo. El enlace queda como *Enlace cancelado*. |
+| Simulación interna con enlace abierto | Como Gabriel, pulsa **Simular cobro interno (sin Stripe)**. El diálogo avisa de que el enlace activo se cancelará; al confirmar, el enlace queda como *Enlace cancelado* y el cobro como *Simulación interna — Sin Stripe*. |
 
 `stripe trigger checkout.session.completed` crea sesiones que no son de ningún pedido. El webhook las acepta (`200`) y no toca ningún dato.
 
@@ -114,8 +115,9 @@ Después del pago de prueba:
 - **Agentes → Pedidos** (Gabriel) muestra:
   - el enlace con su id de Checkout Session (`cs_test_...`) y su PaymentIntent (`pi_...`);
   - la comisión de Stripe y el importe neto;
-  - el cobro como *Stripe (prueba)*.
-- **Actividad**: aparecen *Enlace de pago generado* (Vera) y *Cobro de prueba con Stripe*. El cobro de prueba lo registra el sistema, con origen Stripe, nunca Gabriel.
+  - mientras el enlace se pueda pagar, los botones **Abrir enlace de pago de prueba** y **Copiar enlace de pago de prueba** (ver sección 10);
+  - el cobro como *Stripe Sandbox — Pago de prueba*, con *Confirmado por el webhook de Stripe* o *Sincronizado mediante una consulta a Stripe*.
+- **Actividad**: aparecen *Enlace de pago generado* (Vera) y *Cobro de prueba · Stripe Sandbox — Pago de prueba*. El cobro de prueba lo registra el sistema, con origen Stripe, nunca Gabriel.
 - **Métricas y progreso hacia los 60 €**: **no cambian**, porque un pedido de prueba y sus pagos nunca cuentan en los indicadores reales (tampoco en encargos ni en ingresos pendientes).
 - **Autónomo → Ventas de agentes**: la venta aparece en el apartado de pruebas, no en el real, y no se crea ninguna factura.
 
@@ -155,7 +157,7 @@ Puedes darle a Vera este texto:
 > - Si el encargo llega al límite de aprobación configurado (lo ves en **Misión**), el enlace solo se puede generar si Gabriel aprobó el presupuesto.
 > - Pulsa **Copiar enlace de pago** y envíaselo al cliente por el canal habitual. El enlace caduca en unas 24 horas: indícale la fecha de caducidad que aparece en el pedido.
 > - El pago solo está confirmado cuando el pedido muestre **Pago confirmado**. Que el cliente diga que ya pagó, o que haya visto la página de agradecimiento, no basta. Si tienes dudas, pulsa **Consultar estado del pago**.
-> - Si el enlace caduca o el pago falla, pulsa **Regenerar enlace caducado** y envía el nuevo enlace.
+> - Si el enlace caduca o el pago falla, pulsa **Regenerar enlace caducado** y envía el nuevo enlace. Si aparece **Enlace cancelado** (Gabriel registró el cobro o cambió el modo de Stripe), pulsa **Generar un enlace nuevo** solo si el pedido sigue pendiente de cobro.
 > - Entrega el trabajo solo cuando el pago esté confirmado. El panel no te dejará registrar la entrega antes.
 > - No puedes confirmar pagos, hacer devoluciones ni cambiar importes. Si un cliente pide una devolución, si ves **Requiere revisión de Gabriel** o si algo no cuadra, pulsa **Solicitar intervención de Gabriel** y explica el caso.
 > - Nunca pidas al cliente datos de tarjeta ni pagos fuera del enlace de Stripe.
@@ -306,4 +308,72 @@ Pega este texto en las instrucciones permanentes de Vera:
 > 4. Si es `production`: opera con datos legítimos, respeta el límite de aprobación y el objetivo que muestra Misión, no dividas encargos para evitar el límite y genera enlaces de pago reales solo si `environment.stripe.paymentLinksAvailable` es `true`.
 > 5. Si es `unknown`, si no puedes leer el entorno, o si el indicador, la API y la URL no coinciden: detén toda operación comercial, no generes enlaces de pago, no contactes a nadie y solicita la intervención de Gabriel.
 > 6. Lo que haces fuera de Diseño Creativo (correo, mensajes, otras herramientas) no lo controla el servidor: aplica allí las mismas reglas del entorno en el que estás trabajando.
+
+## 10. Enlaces de pago y origen de los cobros en /admin
+
+### Abrir y copiar el enlace de un pedido
+
+En **Agentes → Pedidos**, despliega el pedido. En *Enlaces de pago de Stripe*, el enlace que todavía se puede pagar muestra:
+
+- **Abrir enlace de pago**: abre la página de Stripe en una pestaña nueva, sin dar acceso a la pestaña del panel (`noopener`) y sin enviar la dirección del panel (`no-referrer`).
+- **Copiar enlace de pago**: copia la URL. El botón muestra *Enlace copiado* durante dos segundos y aparece un aviso.
+
+Solo aparecen cuando se cumplen todas estas condiciones:
+
+- el enlace está en *Enlace generado* o *Esperando pago*;
+- no ha pasado su fecha de caducidad;
+- el pedido no está cobrado ni cancelado;
+- la URL es `https://checkout.stripe.com/...`, sin usuario, contraseña ni puerto.
+
+Abrir o copiar el enlace no envía ninguna petición al servidor:
+
+- no crea pedidos, sesiones de Stripe ni cobros;
+- no cambia ningún estado;
+- no marca el enlace como compartido (eso solo ocurre cuando Vera lo copia desde /dot).
+
+La URL solo llega al panel de Gabriel, que exige su sesión de propietario. Además, el servidor solo la envía mientras el enlace se puede pagar.
+
+En los enlaces de modo prueba, los botones dicen **… de prueba** y llevan la nota *Stripe Sandbox: operación de prueba, sin cobro real.*
+
+### Estados del enlace
+
+| Estado | Qué significa | ¿Se puede pagar? |
+|---|---|---|
+| Enlace generado | Creado; Vera aún no lo ha copiado | Sí |
+| Esperando pago | Vera lo copió para enviarlo al cliente | Sí |
+| Pago en procesamiento | El cliente pagó con un método asíncrono (SEPA) | No |
+| Pago confirmado | Stripe confirmó el cobro | No |
+| Pago fallido | Stripe no pudo cobrar | No: Vera genera otro |
+| Enlace caducado | Pasó su fecha o Stripe lo cerró | No: Vera genera otro |
+| Enlace cancelado | Se anuló al registrar un cobro manual o una simulación interna, o al cambiar el modo de Stripe | No: Vera genera otro si el pedido sigue pendiente |
+| Reembolso parcial / Reembolso completo | Se devolvió parte o todo en Stripe | No |
+| Requiere revisión de Gabriel | Algo no cuadra (importe, moneda, cobro duplicado…) | No |
+
+Los enlaces cerrados se conservan con su sesión, su PaymentIntent, la comisión y las fechas, como historial. Llevan la nota *Enlace cerrado: se conserva como historial y no puede iniciar otro pago.*
+
+### Simulación interna frente a Stripe Sandbox
+
+- **Simular cobro interno (sin Stripe)** registra un cobro ficticio directamente en el sistema. No pasa por Stripe ni por el webhook, así que no prueba la integración. Solo está disponible en Preview y en local, sobre pedidos de prueba. En Production está desactivada: no aparece el botón y el servidor responde 403.
+- Si el pedido tiene un enlace activo, el diálogo avisa antes de confirmar y el botón dice **Cancelar el enlace y simular el cobro**. El enlace se cancela antes de registrar el cobro.
+- Para probar Stripe de verdad, usa **Stripe Sandbox**: Vera genera el enlace y tú lo abres desde el panel y pagas con una tarjeta de prueba (sección 4). El cobro se confirma por el webhook o por una consulta a Stripe.
+
+### Origen de cada cobro
+
+**Pedidos**, **Ventas** y **Actividad** (también la de /dot) muestran el origen:
+
+| Origen | Cuándo | ¿Ingreso real? |
+|---|---|---|
+| Stripe — Pago real | Stripe en modo live | Sí |
+| Stripe Sandbox — Pago de prueba | Stripe en modo prueba | No |
+| Simulación interna — Sin Stripe | Botón de simulación interna | No |
+| Cobro manual real | Gabriel registra un cobro recibido por otro medio | Sí |
+
+En **Pedidos**, cada cobro indica además cómo se confirmó:
+
+- *Confirmado por el webhook de Stripe*.
+- *Sincronizado mediante una consulta a Stripe*: lo encontró el servidor al consultar Stripe, por ejemplo cuando Vera pulsa **Consultar estado del pago**, o al regenerar o anular un enlace.
+- *Registrado por Gabriel*: cobros manuales y simulaciones internas.
+- *Origen de la confirmación no registrado*: cobros de Stripe anteriores a este cambio. No se deduce ni se inventa.
+
+La vía de confirmación se guarda en la columna existente `agent_payments.confirmed_by` (`stripe:webhook` o `stripe:sync`), sin migraciones. Las filas antiguas, con `stripe`, no se modifican.
 
