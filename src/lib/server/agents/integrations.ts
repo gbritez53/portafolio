@@ -69,12 +69,19 @@ export function stripeIntegration(config: StripeConfig, check: StripeCheck | nul
   return item("stripe", name, status, parts.join(" "), extra);
 }
 
+/** Stripe as the agent may know it: the panel state and the key mode, never the key or the webhook secret. */
+export async function loadStripeStatus(): Promise<{ state: IntegrationState; mode: "test" | "live" | null }> {
+  const config = readStripeConfig();
+  const check = config.status === "ready" ? await lastCheck(config) : null;
+  return { state: stripeIntegration(config, check).status, mode: config.status === "ready" ? config.mode : null };
+}
+
 export async function loadIntegrations(): Promise<IntegrationStatus[]> {
   const config = readStripeConfig();
   const check = config.status === "ready" ? await lastCheck(config) : null;
   return [
     item("simulated_payments", "Pagos simulados", isSimulationAllowed() ? "local_only" : "disabled",
-      "Proveedor de pagos de prueba. Solo funciona en local; sus cobros se marcan como simulados y nunca cuentan como ingresos reales."),
+      "Proveedor de pagos de prueba. Solo funciona en Preview y en local, sobre pedidos de prueba; sus cobros se marcan como simulados y nunca cuentan como ingresos reales."),
     stripeIntegration(config, check),
     item("email", "Correo electrónico", "not_configured", "No se envían correos desde el sistema: Dot registra los contactos que hace por su cuenta."),
     item("contact_form", "Formulario web", "not_connected", "Las solicitudes del formulario todavía no crean oportunidades automáticamente."),

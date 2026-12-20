@@ -13,6 +13,7 @@ import { formatEuros } from "@/lib/agents/format";
 import { checkLinkEligibility, checkLinkMode } from "@/lib/agents/checkout";
 import { activityStatement } from "@/lib/server/agents/activity";
 import { nowIso } from "@/lib/server/agents/api";
+import { currentEnvironment, ENVIRONMENT_UNVERIFIED_MESSAGE } from "@/lib/server/environment";
 import { currentCheckout, loadCheckouts, loadOrders, loadQuotes } from "@/lib/server/agents/queries";
 import { rowToCheckout, type CheckoutRecord } from "@/lib/server/agents/rows";
 import { readStripeConfig, type ReadyStripeConfig } from "@/lib/server/agents/payments/stripe-config";
@@ -334,6 +335,8 @@ async function createAndOpen(record: CheckoutRecord, order: Order, stripe: Strip
 
 /** Generate (or reuse, or renew) the payment link of one of the agent's orders. */
 export async function generatePaymentLink(agentId: string, orderId: string): Promise<LinkResult> {
+  // Also refused by the agent API guard; repeated here so no caller can create a link in an unverified environment.
+  if (currentEnvironment().name === "unknown") return failure(503, "environment_unverified", ENVIRONMENT_UNVERIFIED_MESSAGE);
   const stripe = await connectStripe();
   if (isFailure(stripe)) return stripe;
   const [order] = await loadOrders({ agentId }, { id: orderId });

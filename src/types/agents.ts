@@ -567,7 +567,7 @@ export type IntegrationState =
   | "live_configured"
   | "config_error";
 export const INTEGRATION_STATE_LABELS: Record<IntegrationState, string> = {
-  local_only: "Solo pruebas locales",
+  local_only: "Solo en pruebas (Preview y local)",
   disabled: "Desactivado en producción",
   not_configured: "No configurado",
   not_connected: "No conectado",
@@ -602,4 +602,32 @@ export interface AutonomoInvoiceDraftRecord {
   payloadVersion: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * The runtime environment as /api/agent/me reports it (S4). Computed on the server only.
+ * - Environment flags (allow*) say what this deployment allows; the agent's own permissions are `permissions`.
+ * - `stripe` is what is configured here, and links are only "available" when the mode suits this environment.
+ * - `rules` are fixed by the server and cannot be edited from the panel or by the agent.
+ */
+export interface AgentEnvironment {
+  name: import("@/lib/environment").DeploymentName;
+  label: string;
+  /** False only when the environment could not be verified (`unknown`). */
+  verified: boolean;
+  isProduction: boolean;
+  /** Orders created here are test orders. */
+  isSandbox: boolean;
+  requiresTestData: boolean;
+  allowRealClients: boolean;
+  /** Policy for contacting people. The server itself sends no email or messages in any environment. */
+  allowExternalCommunications: boolean;
+  /** Real commercial operations (real clients, real orders). */
+  allowCommercialOperations: boolean;
+  /** Internal simulation of a full sale with fictitious data. */
+  allowTestOperations: boolean;
+  allowRealPayments: boolean;
+  stripe: { state: IntegrationState; label: string; mode: "test" | "live" | null; paymentLinksAvailable: boolean };
+  rules: { title: string; intro: string[]; items: string[] };
+  serverScope: string;
 }

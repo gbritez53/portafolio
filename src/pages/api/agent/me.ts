@@ -2,13 +2,14 @@ import type { APIRoute } from "astro";
 import { ok } from "@/lib/server/http";
 import { getTurso } from "@/lib/turso";
 import { databaseFailure, noAgent } from "@/lib/server/agents/api";
+import { loadOperatingEnvironment } from "@/lib/server/agents/operating-environment";
 import { loadInstructions, loadMetrics, loadSettings } from "@/lib/server/agents/queries";
 import { rowToAgent } from "@/lib/server/agents/rows";
 import { AGENT_PERMISSIONS } from "@/types/agents";
 
 export const prerender = false;
 
-/** Mision del agente: objetivo, limite de aprobacion (solo lectura), instrucciones activas y metricas propias. */
+/** Mision del agente: objetivo, limite de aprobacion (solo lectura), instrucciones activas, metricas propias y entorno. */
 export const GET: APIRoute = async ({ locals }) => {
   const agentId = locals.agentId;
   if (!agentId) return noAgent();
@@ -38,6 +39,8 @@ export const GET: APIRoute = async ({ locals }) => {
       metrics: await loadMetrics(agentId),
       pending: { approvals: Number(counts.rows[0]?.pending_approvals ?? 0), interventions: Number(counts.rows[0]?.open_interventions ?? 0) },
       permissions: AGENT_PERMISSIONS,
+      // Decided on the server for this deployment; nothing in the request can change it.
+      environment: await loadOperatingEnvironment(settings),
     });
   } catch (error) {
     return databaseFailure(error);

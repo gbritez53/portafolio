@@ -538,7 +538,7 @@ describe("Comprueba también", () => {
     try {
       const response = await asOwner(ownerApi.simulatedPayment.POST, "POST", { id: randomUUID(), orderId });
       expect(response.status).toBe(403);
-      expect(response.body.error).toMatch(/solo .*pruebas locales/i);
+      expect(response.body.error).toBe("El pago simulado solo está disponible en Preview y en desarrollo local; en producción está desactivado.");
       expect(() => payments.getPaymentProvider("simulated")).toThrow(payments.PaymentProviderUnavailable);
       expect(payments.getPaymentProvider("manual").id).toBe("manual");
     } finally {
