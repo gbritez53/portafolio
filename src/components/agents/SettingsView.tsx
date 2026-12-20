@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
 import { AlertTriangle, Ban, Bot, Check, Copy, KeyRound, LogOut, Plug, Plus, Power, ReceiptText, RotateCcw, ScrollText, ShieldCheck, UserPlus } from "lucide-react";
 import type { AgentsViewProps } from "@/components/agents/AgentsPage";
+import { Disclosure } from "@/components/agents/compact";
 import { Badge, EmptyState, ErrorState, InlineError, Panel, ResourceView, smallButtonClass, smallPrimaryButtonClass, type Tone } from "@/components/agents/ui";
 import { FinanceDialog, inputClass, labelClass, primaryButtonClass, Select, secondaryButtonClass } from "@/components/finances/FinanceDialog";
-import { useAgentsResource } from "@/hooks/useAgentsAdmin";
+import { useAgentsResource, type Resource } from "@/hooks/useAgentsAdmin";
 import {
   accessAction,
   createExpense,
@@ -18,10 +19,11 @@ import {
   updateSettings,
   type AccessAction,
   type AccessAgent,
+  type AccessReport,
   type AccessResult,
 } from "@/lib/agents-admin-api";
 import { bpsToInput, centsToInput, formatCents, formatDateTime, formatDay, parseEurosInput, parsePercentToBps } from "@/lib/agents-admin/format";
-import { AGENT_ACCESS_NOTE, AGENT_STATUS_LABELS, type AgentInstruction, type AgentSettings, type AgentStatus, type IntegrationState } from "@/types/agents";
+import { AGENT_ACCESS_NOTE, AGENT_STATUS_LABELS, agentLabel, type AgentInstruction, type AgentSettings, type AgentStatus, type IntegrationState, type IntegrationStatus } from "@/types/agents";
 
 const accessTone: Record<AgentStatus, Tone> = { pending: "warning", active: "success", suspended: "danger" };
 const integrationTone: Record<IntegrationState, Tone> = {
@@ -39,12 +41,14 @@ type Invitation = NonNullable<AccessResult["invitation"]>;
 
 export function SettingsView({ admin, showToast }: AgentsViewProps) {
   const access = useAgentsResource(admin.enabled, getAccess, `access:${admin.revision}`, admin.handleError);
+  const integrations = useAgentsResource(admin.enabled, listIntegrations, `integrations:${admin.revision}`, admin.handleError);
   const [selectedId, setSelectedId] = useState("");
   // Si el agente elegido deja de existir se vuelve al primero.
   const accessAgents = access.data?.agents ?? [];
   const agent = accessAgents.find((item) => item.id === selectedId) ?? accessAgents[0] ?? null;
   const [ensuring, setEnsuring] = useState(false);
   const [ensureError, setEnsureError] = useState("");
+  const integrationErrors = (integrations.data ?? []).filter((item) => item.status === "config_error");
 
   const enableDot = async () => {
     setEnsuring(true);
@@ -59,6 +63,11 @@ export function SettingsView({ admin, showToast }: AgentsViewProps) {
       <p role="note" className="flex items-start gap-2 rounded-2xl border border-[var(--warning-border)] bg-[var(--warning-soft)] p-4 text-sm font-bold text-[var(--warning-text)]">
         <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> {access.data?.note ?? AGENT_ACCESS_NOTE}
       </p>
+      {integrationErrors.length > 0 && (
+        <p role="alert" className="flex items-start gap-2 rounded-2xl border border-[var(--danger-border-soft)] bg-[var(--danger-soft)] p-4 text-sm font-bold text-[var(--danger-text)]">
+          <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> Error de configuración en {integrationErrors.map((item) => item.name).join(", ")}. Revisa «Integraciones».
+        </p>
+      )}
 
       <ResourceView
         resource={access}
@@ -79,32 +88,108 @@ export function SettingsView({ admin, showToast }: AgentsViewProps) {
         }
       >
         {(report) => agent && (
-          <div className="space-y-4">
+          <Panel title="Configuración" description={`Ajustes de ${agentLabel(agent)}. Abre cada apartado para verlo o cambiarlo.`} id="agents-settings">
             {report.agents.length > 1 && (
-              <div className="max-w-xs">
+              <div className="mb-3 max-w-xs">
                 <label htmlFor="settings-agent" className={labelClass}>Agente</label>
                 <Select id="settings-agent" value={agent.id} onChange={(event) => setSelectedId(event.target.value)}>
-                  {report.agents.map((item) => <option key={item.id} value={item.id}>{item.displayName}</option>)}
+                  {report.agents.map((item) => <option key={item.id} value={item.id}>{agentLabel(item)}</option>)}
                 </Select>
               </div>
             )}
-            <AccessPanel agent={agent} admin={admin} showToast={showToast} />
-            <MissionPanel agentId={agent.id} admin={admin} showToast={showToast} />
-            <InstructionsPanel agentId={agent.id} admin={admin} showToast={showToast} />
-            <ExpensesPanel agentId={agent.id} admin={admin} showToast={showToast} />
-            <Panel title="Permisos del agente" description="Lo que el servidor permite y bloquea a los agentes. No se puede cambiar desde aquí." id="agents-permissions">
-              <div className="grid gap-4 md:grid-cols-2">
-                <PermissionList title="Puede" items={report.permissions.allowed} allowed />
-                <PermissionList title="No puede" items={report.permissions.denied} allowed={false} />
-              </div>
-            </Panel>
-            <IntegrationsPanel admin={admin} showToast={showToast} />
-          </div>
+            {agent.status !== "active" && (
+              <p className="mb-3 flex items-start gap-2 rounded-2xl bg-[var(--surface-muted)] p-3 text-sm font-bold text-[var(--ink)]">
+                <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> Acceso de {agentLabel(agent)}: {AGENT_STATUS_LABELS[agent.status]}.
+              </p>
+            )}
+            <AgentSettingsSections key={agent.id} agent={agent} admin={admin} showToast={showToast} integrations={integrations} permissions={report.permissions} />
+          </Panel>
         )}
       </ResourceView>
     </div>
   );
 }
+
+/** The seven sections, in the requested order, each closed by default. Settings are read once for both forms. */
+function AgentSettingsSections({ agent, admin, showToast, integrations, permissions }: PanelProps & {
+  agent: AccessAgent;
+  integrations: Resource<IntegrationStatus[]>;
+  permissions: AccessReport["permissions"];
+}) {
+  const settings = useAgentsResource(admin.enabled, (signal) => getSettings(agent.id, signal), `settings:${agent.id}:${admin.revision}`, admin.handleError);
+  return (
+    <div className="space-y-2.5">
+      <Disclosure summary="Accesos y seguridad" meta={<Badge tone={accessTone[agent.status]}>{AGENT_STATUS_LABELS[agent.status]}</Badge>}>
+        <AccessPanel agent={agent} admin={admin} showToast={showToast} />
+      </Disclosure>
+      <Disclosure summary="Objetivos y límites" meta={settings.data ? `Aprobación desde ${formatCents(settings.data.approvalThresholdCents)}` : undefined}>
+        <p className="text-sm text-[var(--muted-strong)]">{agentLabel(agent)} los ve en su espacio, pero no puede cambiarlos.</p>
+        <ResourceView resource={settings} isEmpty={() => false} empty={null}>
+          {(data) => <MissionForm key={`${data.agentId}:${data.version}`} settings={data} admin={admin} showToast={showToast} />}
+        </ResourceView>
+      </Disclosure>
+      <Disclosure summary="Instrucciones operativas">
+        <InstructionsPanel agentId={agent.id} admin={admin} showToast={showToast} />
+      </Disclosure>
+      <Disclosure summary="Preferencias comerciales" meta={agentLabel(agent)}>
+        <ResourceView resource={settings} isEmpty={() => false} empty={null}>
+          {(data) => <CommercialNameForm key={`${agent.id}:${agent.commercialName}:${data.version}`} agent={agent} settings={data} admin={admin} showToast={showToast} />}
+        </ResourceView>
+      </Disclosure>
+      <Disclosure summary="Integraciones">
+        <IntegrationsPanel integrations={integrations} admin={admin} showToast={showToast} />
+      </Disclosure>
+      <Disclosure summary="Gastos">
+        <ExpensesPanel agentId={agent.id} admin={admin} showToast={showToast} />
+      </Disclosure>
+      <Disclosure summary="Permisos">
+        <p className="text-sm text-[var(--muted-strong)]">Lo que el servidor permite y bloquea a los agentes. No se puede cambiar desde aquí.</p>
+        <div className="grid gap-4 md:grid-cols-2">
+          <PermissionList title="Puede" items={permissions.allowed} allowed />
+          <PermissionList title="No puede" items={permissions.denied} allowed={false} />
+        </div>
+      </Disclosure>
+    </div>
+  );
+}
+
+/** Commercial alias (S2/S8): what clients and panels see. '' keeps the internal name; the handle never changes. */
+function CommercialNameForm({ agent, settings, admin, showToast }: PanelProps & { agent: AccessAgent; settings: AgentSettings }) {
+  const [name, setName] = useState(agent.commercialName);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <form
+      className="space-y-3"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        const commercialName = name.trim();
+        if (commercialName.length > COMMERCIAL_NAME_MAX) return setError(`El nombre comercial admite hasta ${COMMERCIAL_NAME_MAX} caracteres.`);
+        setSaving(true);
+        // admin.run reloads the overview afterwards, so every panel shows the new name.
+        const result = await admin.run(() => updateSettings({ agentId: agent.id, expectedVersion: settings.version, commercialName }));
+        setSaving(false);
+        if (result.ok) {
+          setError("");
+          showToast(commercialName ? "Nombre comercial guardado" : "Nombre comercial eliminado");
+        } else {
+          setError(result.error);
+        }
+      }}
+    >
+      <div className="max-w-md">
+        <label htmlFor={`commercial-name-${agent.id}`} className={labelClass}>Nombre comercial</label>
+        <input id={`commercial-name-${agent.id}`} maxLength={COMMERCIAL_NAME_MAX} value={name} onChange={(event) => setName(event.target.value)} placeholder={agent.displayName} className={inputClass} />
+        <p className="mt-1 text-xs text-[var(--muted-strong)]">Dot es el identificador interno; el nombre comercial es el que ven los clientes y los paneles.</p>
+        <p className="mt-0.5 text-xs text-[var(--muted-strong)]">Vacío: se muestra «{agent.displayName}».</p>
+      </div>
+      <InlineError message={error} />
+      <button type="submit" disabled={saving} className={`${primaryButtonClass} w-full sm:w-auto`}>{saving ? "Guardando…" : "Guardar nombre"}</button>
+    </form>
+  );
+}
+
+const COMMERCIAL_NAME_MAX = 40;
 
 type PanelProps = Pick<AgentsViewProps, "admin" | "showToast">;
 
@@ -136,13 +221,11 @@ function AccessPanel({ agent, admin, showToast }: PanelProps & { agent: AccessAg
   };
 
   return (
-    <Panel
-      title={`Acceso de ${agent.displayName} al panel`}
-      id="agents-access"
-      description="Controla quién puede entrar en el espacio /dot. No apaga ni controla el agente de ChatGPT."
-    >
-      <dl className="mb-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-5">
+    <div id="agents-access">
+      <p className="mb-3 text-sm text-[var(--muted-strong)]">Controla quién puede entrar en el espacio /dot. No apaga ni controla el agente de ChatGPT.</p>
+      <dl className="mb-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-3 lg:grid-cols-6">
         <Info label="Estado"><Badge tone={accessTone[agent.status]}>{AGENT_STATUS_LABELS[agent.status]}</Badge></Info>
+        <Info label="Identificador interno"><span className="break-all font-mono text-xs">{agent.handle}</span></Info>
         <Info label="Vinculación">{agent.hasCredential ? "Frase de acceso creada" : "Sin vincular"}</Info>
         <Info label="Sesiones abiertas">{agent.activeSessions}</Info>
         <Info label="Última actividad">{agent.lastActivityAt ? formatDateTime(agent.lastActivityAt) : "Sin actividad registrada"}</Info>
@@ -175,8 +258,8 @@ function AccessPanel({ agent, admin, showToast }: PanelProps & { agent: AccessAg
           error={error}
         />
       )}
-      {invitation && <InvitationDialog invitation={invitation} agentName={agent.displayName} onClose={() => setInvitation(null)} />}
-    </Panel>
+      {invitation && <InvitationDialog invitation={invitation} agentName={agentLabel(agent)} onClose={() => setInvitation(null)} />}
+    </div>
   );
 }
 
@@ -244,17 +327,6 @@ function InvitationDialog({ invitation, agentName, onClose }: { invitation: Invi
         <button type="button" onClick={onClose} className={primaryButtonClass}>He copiado el código</button>
       </div>
     </FinanceDialog>
-  );
-}
-
-function MissionPanel({ agentId, admin, showToast }: PanelProps & { agentId: string }) {
-  const settings = useAgentsResource(admin.enabled, (signal) => getSettings(agentId, signal), `settings:${agentId}:${admin.revision}`, admin.handleError);
-  return (
-    <Panel title="Objetivo y límites" description="Dot los ve en su espacio, pero no puede cambiarlos." id="agents-mission">
-      <ResourceView resource={settings} isEmpty={() => false} empty={null}>
-        {(data) => <MissionForm key={`${data.agentId}:${data.version}`} settings={data} admin={admin} showToast={showToast} />}
-      </ResourceView>
-    </Panel>
   );
 }
 
@@ -327,13 +399,12 @@ function InstructionsPanel({ agentId, admin, showToast }: PanelProps & { agentId
   };
 
   return (
-    <Panel
-      title="Instrucciones operativas"
-      id="agents-instructions"
-      description="Dot solo ve las activas. No se borran: se desactivan para conservar el historial."
-      actions={<button type="button" onClick={() => setEditing("new")} className={smallPrimaryButtonClass}><Plus aria-hidden="true" className="size-4" /> Nueva instrucción</button>}
-    >
-      {error && <div className="mb-3"><ErrorState message={error} /></div>}
+    <div id="agents-instructions" className="space-y-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <p className="text-sm text-[var(--muted-strong)]">El agente solo ve las activas. No se borran: se desactivan para conservar el historial.</p>
+        <button type="button" onClick={() => setEditing("new")} className={`${smallPrimaryButtonClass} shrink-0`}><Plus aria-hidden="true" className="size-4" /> Nueva instrucción</button>
+      </div>
+      {error && <ErrorState message={error} />}
       <ResourceView
         resource={instructions}
         isEmpty={(list) => list.length === 0}
@@ -376,7 +447,7 @@ function InstructionsPanel({ agentId, admin, showToast }: PanelProps & { agentId
           }}
         />
       )}
-    </Panel>
+    </div>
   );
 }
 
@@ -415,12 +486,11 @@ function ExpensesPanel({ agentId, admin, showToast }: PanelProps & { agentId: st
   const [adding, setAdding] = useState(false);
 
   return (
-    <Panel
-      title="Gastos"
-      id="agents-expenses"
-      description="Gastos reales de la operación (herramientas, servicios…). Se restan del margen."
-      actions={<button type="button" onClick={() => setAdding(true)} className={smallPrimaryButtonClass}><Plus aria-hidden="true" className="size-4" /> Registrar gasto</button>}
-    >
+    <div id="agents-expenses" className="space-y-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <p className="text-sm text-[var(--muted-strong)]">Gastos reales de la operación (herramientas, servicios…). Se restan del margen.</p>
+        <button type="button" onClick={() => setAdding(true)} className={`${smallPrimaryButtonClass} shrink-0`}><Plus aria-hidden="true" className="size-4" /> Registrar gasto</button>
+      </div>
       <ResourceView resource={expenses} isEmpty={(list) => list.length === 0} empty={<EmptyState icon={ReceiptText} title="Sin gastos registrados">Inversión inicial: 0 €.</EmptyState>}>
         {(list) => (
           <ul className="divide-y divide-[var(--line)] text-sm">
@@ -445,7 +515,7 @@ function ExpensesPanel({ agentId, admin, showToast }: PanelProps & { agentId: st
           }}
         />
       )}
-    </Panel>
+    </div>
   );
 }
 
@@ -505,8 +575,7 @@ function PermissionList({ title, items, allowed }: { title: string; items: strin
   );
 }
 
-function IntegrationsPanel({ admin, showToast }: { admin: AgentsViewProps["admin"]; showToast: AgentsViewProps["showToast"] }) {
-  const integrations = useAgentsResource(admin.enabled, listIntegrations, `integrations:${admin.revision}`, admin.handleError);
+function IntegrationsPanel({ integrations, admin, showToast }: PanelProps & { integrations: Resource<IntegrationStatus[]> }) {
   const [verifying, setVerifying] = useState(false);
   const [verifyError, setVerifyError] = useState("");
 
@@ -522,7 +591,8 @@ function IntegrationsPanel({ admin, showToast }: { admin: AgentsViewProps["admin
   };
 
   return (
-    <Panel title="Integraciones" description="Estado real de la configuración del servidor. Stripe solo se consulta al pulsar «Verificar conexión»." id="agents-integrations">
+    <div id="agents-integrations" className="space-y-3">
+      <p className="text-sm text-[var(--muted-strong)]">Estado real de la configuración del servidor. Stripe solo se consulta al pulsar «Verificar conexión».</p>
       <ResourceView resource={integrations} isEmpty={(list) => list.length === 0} empty={<EmptyState icon={Plug} title="Sin integraciones" />}>
         {(list) => (
           <ul className="grid gap-2.5 md:grid-cols-2">
@@ -546,7 +616,7 @@ function IntegrationsPanel({ admin, showToast }: { admin: AgentsViewProps["admin
           </ul>
         )}
       </ResourceView>
-    </Panel>
+    </div>
   );
 }
 

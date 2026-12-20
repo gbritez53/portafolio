@@ -1,12 +1,14 @@
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, FileText, Inbox, MessageSquarePlus, PencilLine, X } from "lucide-react";
+import { Check, ChevronDown, Download, ExternalLink, FileText, Inbox, MessageSquarePlus, PencilLine, X } from "lucide-react";
 import type { AgentsViewProps } from "@/components/agents/AgentsPage";
-import { ActivityTimeline, Badge, Details, EmptyState, ErrorState, FilterChips, InlineError, Panel, quoteTone, ResourceView, smallButtonClass, smallPrimaryButtonClass, TextBlock } from "@/components/agents/ui";
+import { ActivityFeed, Disclosure } from "@/components/agents/compact";
+import { Badge, Details, EmptyState, ErrorState, FilterChips, InlineError, Panel, quoteTone, ResourceView, smallButtonClass, smallPrimaryButtonClass, TextBlock } from "@/components/agents/ui";
 import { FinanceDialog, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from "@/components/finances/FinanceDialog";
 import { useAgentsResource } from "@/hooks/useAgentsAdmin";
 import { createInstruction, decideApproval, listApprovals, listQuotes } from "@/lib/agents-admin-api";
-import { approvalThresholdLabel, formatCents, formatDateTime } from "@/lib/agents-admin/format";
+import { approvalThresholdLabel, formatCents, formatDateTime, formatDay, madridDayKey } from "@/lib/agents-admin/format";
 import { countBy, sortApprovalInbox } from "@/lib/agents-admin/filters";
+import { quotePdfUrl } from "@/lib/agents/quote-pdf-url";
 import { APPROVAL_DECISION_LABELS, QUOTE_APPROVAL_STATE_LABELS, QUOTE_STATUS_LABELS, QUOTE_STATUSES, type ApprovalDecision, type OwnerQuote, type QuoteStatus } from "@/types/agents";
 
 type StatusFilter = QuoteStatus | "all";
@@ -36,6 +38,7 @@ function ApprovalInbox({ admin, agents, agentNames, showToast }: AgentsViewProps
     <Panel
       title="Bandeja de aprobaciones"
       id="agents-approvals"
+      actions={approvals.data && approvals.data.length > 0 ? <Badge tone="warning">{approvals.data.length} {approvals.data.length === 1 ? "pendiente" : "pendientes"}</Badge> : undefined}
       description={`Los presupuestos que alcanzan ${approvalThresholdLabel(agents)} (sumando todo el trabajo) quedan bloqueados hasta tu decisión. La aprobación vale solo para la revisión que ves: cualquier cambio posterior la invalida.`}
     >
       {notice && <div className="mb-3"><ErrorState message={notice} /></div>}
@@ -47,19 +50,24 @@ function ApprovalInbox({ admin, agents, agentNames, showToast }: AgentsViewProps
         {(list) => (
           <ul className="space-y-3">
             {sortApprovalInbox(list).map((quote) => (
-              <li key={quote.id} className="space-y-3 rounded-2xl border border-[var(--warning-border)] bg-[var(--surface-soft)] p-4">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="font-extrabold text-[var(--ink)]">{quote.number} · {quote.clientName}</p>
-                    <p className="text-xs text-[var(--muted-strong)]">{agentNames[quote.agentId] ?? "Agente"} · Revisión {quote.revision} · Solicitado {formatDateTime(quote.updatedAt)}</p>
+              <li key={quote.id} className="space-y-3 rounded-2xl border-2 border-[var(--warning-border)] bg-[var(--warning-soft)] p-3.5 sm:p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-extrabold text-[var(--ink)]">{quote.clientName}</p>
+                    <QuoteTitle quote={quote} />
+                    <p className="text-xs text-[var(--muted-strong)]">{quote.number} · Revisión {quote.revision} · {agentNames[quote.agentId] ?? "Agente"} · Solicitado {formatDateTime(quote.updatedAt)}</p>
                   </div>
-                  <p className="text-xl font-extrabold tabular-nums text-[var(--ink)]">{formatCents(quote.totalCents)}</p>
+                  <p className="shrink-0 text-xl font-extrabold tabular-nums text-[var(--ink)]">{formatCents(quote.totalCents)}</p>
                 </div>
-                <QuoteContentSummary quote={quote} />
+                <p className="text-xs font-bold text-[var(--ink)]">{deliveryText(quote)}</p>
                 {quote.lastDecision && (
                   <p className="text-xs text-[var(--muted-strong)]">Última decisión: {APPROVAL_DECISION_LABELS[quote.lastDecision.decision]} (revisión {quote.lastDecision.revision}){quote.lastDecision.note ? ` — «${quote.lastDecision.note}»` : ""}</p>
                 )}
+                <Disclosure summary="Alcance y conceptos" meta={`${quote.items.length} ${quote.items.length === 1 ? "concepto" : "conceptos"}`} className="bg-[var(--surface)]">
+                  <QuoteContentSummary quote={quote} />
+                </Disclosure>
                 <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+                  <PdfActions quote={quote} />
                   <button type="button" onClick={() => setDeciding({ quote, decision: "approved" })} className={smallPrimaryButtonClass}><Check aria-hidden="true" className="size-4" /> Aprobar</button>
                   <button type="button" onClick={() => setDeciding({ quote, decision: "rejected" })} className={smallButtonClass}><X aria-hidden="true" className="size-4" /> Rechazar</button>
                   <button type="button" onClick={() => setDeciding({ quote, decision: "changes_requested" })} className={smallButtonClass}><PencilLine aria-hidden="true" className="size-4" /> Solicitar modificaciones</button>
@@ -148,8 +156,32 @@ function QuoteContentSummary({ quote }: { quote: OwnerQuote }) {
         </table>
       </div>
       <TextBlock title="Alcance" text={quote.scope} />
-      <p className="text-xs text-[var(--muted-strong)]">Entrega en {quote.deliveryDays} {quote.deliveryDays === 1 ? "día" : "días"} · {quote.revisionsIncluded} {quote.revisionsIncluded === 1 ? "revisión incluida" : "revisiones incluidas"}</p>
     </div>
+  );
+}
+
+/** «Entrega en N días · N revisiones incluidas», from the stored quote. */
+const deliveryText = (quote: OwnerQuote) =>
+  `Entrega en ${quote.deliveryDays} ${quote.deliveryDays === 1 ? "día" : "días"} · ${quote.revisionsIncluded} ${quote.revisionsIncluded === 1 ? "revisión incluida" : "revisiones incluidas"}`;
+
+/** Short title: the first stored concept (or the first line of the scope), cut by CSS. Nothing is invented. */
+function QuoteTitle({ quote }: { quote: OwnerQuote }) {
+  const title = quote.items.find((item) => item.description.trim())?.description.trim() || quote.scope.split("\n").find((line) => line.trim())?.trim() || "";
+  if (!title) return null;
+  return <p title={title} className="truncate text-sm text-[var(--ink)]">{title}</p>;
+}
+
+/** PDF of the exact revision: opens in a new tab or downloads. The server decides access and renders the frozen document. */
+function PdfActions({ quote }: { quote: OwnerQuote }) {
+  return (
+    <>
+      <a href={quotePdfUrl("owner", quote.id, { revision: quote.revision })} target="_blank" rel="noopener noreferrer" className={smallButtonClass}>
+        <ExternalLink aria-hidden="true" className="size-4" /> Ver PDF<span className="sr-only"> de {quote.number}, revisión {quote.revision} (se abre en una pestaña nueva)</span>
+      </a>
+      <a href={quotePdfUrl("owner", quote.id, { revision: quote.revision, download: true })} download className={smallButtonClass}>
+        <Download aria-hidden="true" className="size-4" /> Descargar<span className="sr-only"> el PDF de {quote.number}</span>
+      </a>
+    </>
   );
 }
 
@@ -234,7 +266,7 @@ function QuoteList({ admin, agentNames }: AgentsViewProps) {
   const visible = status === "all" ? list : list.filter((quote) => quote.status === status);
 
   return (
-    <Panel title="Presupuestos" description="Todos los presupuestos con sus conceptos, decisiones e historial de cambios." id="agents-quotes">
+    <Panel title="Presupuestos" description="Lo esencial de cada presupuesto. Alcance, conceptos, evidencias e historial en «Ver detalles»." id="agents-quotes">
       <div className="mb-4">
         <FilterChips<StatusFilter>
           label="Filtrar presupuestos por estado"
@@ -246,59 +278,67 @@ function QuoteList({ admin, agentNames }: AgentsViewProps) {
       <ResourceView
         resource={quotes}
         isEmpty={(all) => all.length === 0}
-        empty={<EmptyState icon={FileText} title="Todavía no hay presupuestos">Los presupuestos que prepare Dot aparecerán aquí.</EmptyState>}
+        empty={<EmptyState icon={FileText} title="Todavía no hay presupuestos">Los presupuestos que prepare el agente aparecerán aquí.</EmptyState>}
       >
         {() => visible.length === 0
           ? <EmptyState icon={FileText} title="Ningún presupuesto en este estado" />
-          : <ul className="space-y-2.5">{visible.map((quote) => <QuoteCard key={quote.id} quote={quote} agentNames={agentNames} />)}</ul>}
+          : <ul className="space-y-2.5">{visible.map((quote) => <QuoteRow key={quote.id} quote={quote} agentNames={agentNames} />)}</ul>}
       </ResourceView>
     </Panel>
   );
 }
 
-function QuoteCard({ quote, agentNames }: { quote: OwnerQuote; agentNames: Record<string, string> }) {
+function QuoteRow({ quote, agentNames }: { quote: OwnerQuote; agentNames: Record<string, string> }) {
   const [open, setOpen] = useState(false);
   const detailId = `quote-${quote.id}`;
+  const pending = quote.status === "pending_approval";
+  const hasEvidence = Boolean(quote.clientResponse || quote.acceptanceEvidence || quote.acceptanceEvidenceUrl);
+
   return (
-    <li className="rounded-2xl border border-[var(--line)] bg-[var(--surface-soft)]">
-      <button type="button" aria-expanded={open} aria-controls={detailId} onClick={() => setOpen((value) => !value)} className="flex w-full flex-col gap-2 rounded-2xl p-4 text-left sm:flex-row sm:items-center sm:justify-between">
-        <span className="min-w-0">
-          <span className="block font-extrabold text-[var(--ink)]">{quote.number} · {quote.clientName}</span>
-          <span className="block text-sm text-[var(--muted-strong)]">{agentNames[quote.agentId] ?? "Agente"} · Revisión {quote.revision} · {formatDateTime(quote.createdAt)}</span>
-        </span>
-        <span className="flex flex-wrap items-center gap-2">
+    <li className={`rounded-2xl border bg-[var(--surface-soft)] ${pending ? "border-2 border-[var(--warning-border)]" : "border-[var(--line)]"}`}>
+      <div className="space-y-2 p-3.5 sm:p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate font-extrabold text-[var(--ink)]">{quote.clientName}</p>
+            <QuoteTitle quote={quote} />
+          </div>
+          <p className="shrink-0 text-lg font-extrabold tabular-nums text-[var(--ink)]">{formatCents(quote.totalCents)}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-[var(--muted-strong)]">
           <Badge tone={quoteTone[quote.status]}>{QUOTE_STATUS_LABELS[quote.status]}</Badge>
-          {quote.approvalRequired && <Badge tone="warning">Requiere aprobación</Badge>}
-          <span className="text-sm font-extrabold tabular-nums text-[var(--ink)]">{formatCents(quote.totalCents)}</span>
-          <ChevronDown aria-hidden="true" className={`size-4 transition ${open ? "rotate-180" : ""}`} />
-          <span className="sr-only">{open ? "Ocultar detalle" : "Ver detalle"}</span>
-        </span>
-      </button>
+          {quote.approvalRequired && !pending && <Badge tone="warning">Requiere aprobación</Badge>}
+          <span className="tabular-nums">{formatDay(madridDayKey(quote.createdAt))} · {quote.deliveryDays} {quote.deliveryDays === 1 ? "día" : "días"} · {quote.revisionsIncluded} {quote.revisionsIncluded === 1 ? "revisión" : "revisiones"}</span>
+        </div>
+        <div className="flex flex-wrap gap-2 pt-1">
+          <PdfActions quote={quote} />
+          <button type="button" aria-expanded={open} aria-controls={detailId} onClick={() => setOpen((value) => !value)} className={smallButtonClass}>
+            <ChevronDown aria-hidden="true" className={`size-4 transition ${open ? "rotate-180" : ""}`} /> {open ? "Ocultar detalles" : "Ver detalles"}
+          </button>
+        </div>
+      </div>
       {open && (
-        <div id={detailId} className="space-y-4 border-t border-[var(--line)] p-4">
+        <div id={detailId} className="space-y-2.5 border-t border-[var(--line)] p-3.5 sm:p-4">
           <Details
             items={[
-              ["Número", quote.number],
-              ["Cliente", quote.clientName],
               ["Agente", agentNames[quote.agentId] ?? "—"],
-              ["Precio total", formatCents(quote.totalCents)],
-              ["Plazo de entrega", `${quote.deliveryDays} ${quote.deliveryDays === 1 ? "día" : "días"}`],
-              ["Revisiones incluidas", quote.revisionsIncluded],
-              ["Estado", QUOTE_STATUS_LABELS[quote.status]],
               ["Aprobación", QUOTE_APPROVAL_STATE_LABELS[quote.approvalState]],
-              ["Fecha de creación", formatDateTime(quote.createdAt)],
               ["Fecha de envío", formatDateTime(quote.sentAt)],
               ["Fecha de aceptación", formatDateTime(quote.acceptedAt)],
             ]}
           />
-          <QuoteContentSummary quote={quote} />
-          {quote.clientResponse && <TextBlock title="Respuesta del cliente" text={quote.clientResponse} />}
-          {(quote.acceptanceEvidence || quote.acceptanceEvidenceUrl) && (
-            <TextBlock title="Evidencia de aceptación (registrada por el agente)" text={[quote.acceptanceEvidence, quote.acceptanceEvidenceUrl].filter(Boolean).join("\n")} />
+          <Disclosure summary="Alcance y conceptos" meta={`${quote.items.length} ${quote.items.length === 1 ? "concepto" : "conceptos"}`}>
+            <QuoteContentSummary quote={quote} />
+          </Disclosure>
+          {hasEvidence && (
+            <Disclosure summary="Respuesta y evidencia del cliente">
+              {quote.clientResponse && <TextBlock title="Respuesta del cliente" text={quote.clientResponse} />}
+              {(quote.acceptanceEvidence || quote.acceptanceEvidenceUrl) && (
+                <TextBlock title="Evidencia de aceptación (registrada por el agente)" text={[quote.acceptanceEvidence, quote.acceptanceEvidenceUrl].filter(Boolean).join("\n")} />
+              )}
+            </Disclosure>
           )}
           {quote.approvals.length > 0 && (
-            <div>
-              <h3 className="mb-2 text-sm font-extrabold text-[var(--ink)]">Decisiones de aprobación</h3>
+            <Disclosure summary="Decisiones de aprobación" meta={quote.approvals.length}>
               <ul className="space-y-1 text-sm">
                 {quote.approvals.map((approval) => (
                   <li key={approval.id} className="text-[var(--ink)]">
@@ -307,12 +347,21 @@ function QuoteCard({ quote, agentNames }: { quote: OwnerQuote; agentNames: Recor
                   </li>
                 ))}
               </ul>
-            </div>
+            </Disclosure>
           )}
-          <div>
-            <h3 className="mb-2 text-sm font-extrabold text-[var(--ink)]">Historial de cambios</h3>
-            {quote.history.length === 0 ? <p className="text-sm text-[var(--muted-strong)]">Sin cambios registrados.</p> : <ActivityTimeline entries={quote.history} agentNames={agentNames} compact />}
-          </div>
+          <Disclosure summary="Historial de cambios" meta={quote.history.length}>
+            {quote.history.length === 0 ? <p className="text-sm text-[var(--muted-strong)]">Sin cambios registrados.</p> : <ActivityFeed entries={quote.history} agentNames={agentNames} grouped={false} />}
+          </Disclosure>
+          <Disclosure summary="Identificadores y fechas">
+            <Details
+              items={[
+                ["Número", quote.number],
+                ["Revisión", quote.revision],
+                ["Identificador", <code key="id" className="break-all font-mono text-xs">{quote.id}</code>],
+                ["Fecha de creación", formatDateTime(quote.createdAt)],
+              ]}
+            />
+          </Disclosure>
         </div>
       )}
     </li>
