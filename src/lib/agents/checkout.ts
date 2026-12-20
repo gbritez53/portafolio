@@ -26,8 +26,9 @@ export function paymentLinkState(input: LinkStateInput): PaymentLinkState {
     case "failed":
       return "failed";
     case "expired":
-    case "canceled":
       return "expired";
+    case "canceled":
+      return "canceled";
     case "creating":
       return "not_generated";
     case "open":
@@ -42,7 +43,7 @@ export interface LinkActions {
   refresh: boolean;
 }
 
-const GENERATABLE: PaymentLinkState[] = ["not_generated", "expired", "failed"];
+const GENERATABLE: PaymentLinkState[] = ["not_generated", "expired", "canceled", "failed"];
 const COPYABLE: PaymentLinkState[] = ["generated", "awaiting_payment"];
 
 export function paymentLinkActions(state: PaymentLinkState, order: { workStatus: OrderWorkStatus; amountCents: number }): LinkActions {

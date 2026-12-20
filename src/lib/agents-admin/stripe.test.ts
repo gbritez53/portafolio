@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isStripePayment, paymentProviderLabel, paidThroughStripe, reviewReasonLabel, stripeModeLabel } from "@/lib/agents-admin/stripe";
-import type { AgentPayment } from "@/types/agents";
+import { adminPaymentLinkUrl, isStripePayment, paymentProviderLabel, paidThroughStripe, reviewReasonLabel, safeStripeCheckoutUrl, stripeModeLabel } from "@/lib/agents-admin/stripe";
+import type { AgentPayment, OwnerCheckout, PaymentLinkState } from "@/types/agents";
 
 const payment = (extra: Partial<AgentPayment> = {}): AgentPayment => ({
   id: "p1",
@@ -16,18 +16,19 @@ const payment = (extra: Partial<AgentPayment> = {}): AgentPayment => ({
   note: "",
   confirmedAt: "2026-12-19T10:00:00.000Z",
   createdAt: "2026-12-19T10:00:00.000Z",
+  confirmation: "owner",
   ...extra,
 });
 
 describe("payment provider label", () => {
-  it("labels a live Stripe payment «Stripe» and a test-mode one «Stripe (prueba)», never «Simulado»", () => {
-    expect(paymentProviderLabel(payment({ provider: "stripe", providerRef: "pi_123" }))).toBe("Stripe");
-    expect(paymentProviderLabel(payment({ provider: "simulated", simulated: true, providerRef: "stripe_test:pi_123" }))).toBe("Stripe (prueba)");
+  it("labels a live Stripe payment as real and a test-mode one as Stripe Sandbox, never as an internal simulation", () => {
+    expect(paymentProviderLabel(payment({ provider: "stripe", providerRef: "pi_123" }))).toBe("Stripe — Pago real");
+    expect(paymentProviderLabel(payment({ provider: "simulated", simulated: true, providerRef: "stripe_test:pi_123" }))).toBe("Stripe Sandbox — Pago de prueba");
   });
 
-  it("keeps the existing labels for manual and simulated payments", () => {
-    expect(paymentProviderLabel(payment())).toBe("Confirmado manualmente");
-    expect(paymentProviderLabel(payment({ provider: "simulated", simulated: true, providerRef: "sim_1" }))).toBe("Simulado (solo pruebas locales)");
+  it("labels manual payments and internal simulations without «solo pruebas locales»", () => {
+    expect(paymentProviderLabel(payment())).toBe("Cobro manual real");
+    expect(paymentProviderLabel(payment({ provider: "simulated", simulated: true, providerRef: "sim_1" }))).toBe("Simulación interna — Sin Stripe");
   });
 });
 
@@ -63,5 +64,45 @@ describe("Stripe labels", () => {
   it("names the mode of a link", () => {
     expect(stripeModeLabel(true)).toBe("Real");
     expect(stripeModeLabel(false)).toBe("Prueba");
+  });
+});
+
+describe("Stripe link URL in the owner panel", () => {
+  it("accepts only an https URL on checkout.stripe.com", () => {
+    expect(safeStripeCheckoutUrl("https://checkout.stripe.com/c/pay/cs_test_a1")).toBe("https://checkout.stripe.com/c/pay/cs_test_a1");
+    for (const url of [
+      "http://checkout.stripe.com/c/pay/cs_test_a1",
+      "https://checkout.stripe.com.evil.example/c/pay/cs_test_a1",
+      "https://evil.example/checkout.stripe.com",
+      "https://user:pass@checkout.stripe.com/c/pay/cs_test_a1",
+      "https://checkout.stripe.com:8443/c/pay/cs_test_a1",
+      "javascript:alert(1)",
+      "",
+      null,
+    ]) {
+      expect(safeStripeCheckoutUrl(url)).toBeNull();
+    }
+  });
+
+  const checkout = (state: PaymentLinkState, url: string | null = "https://checkout.stripe.com/c/pay/cs_test_a1"): OwnerCheckout => ({
+    id: "c1", status: "open", state, livemode: false, amountCents: 4000, url, expiresAt: null, sharedAt: null, completedAt: null,
+    createdAt: "2026-12-19T10:00:00.000Z", refundedCents: 0, stripeSessionId: "cs_test_a1", paymentIntentId: null, paymentId: null,
+    feeCents: null, netCents: null, reviewReason: "",
+  });
+  const unpaid = { workStatus: "pending" as const, paymentStatus: "unpaid" as const };
+
+  it("offers the link only while it is generated or awaiting payment on an unpaid, open order", () => {
+    expect(adminPaymentLinkUrl(unpaid, checkout("generated"))).toBe("https://checkout.stripe.com/c/pay/cs_test_a1");
+    expect(adminPaymentLinkUrl(unpaid, checkout("awaiting_payment"))).toBe("https://checkout.stripe.com/c/pay/cs_test_a1");
+    for (const state of ["not_generated", "processing", "paid", "failed", "expired", "canceled", "partially_refunded", "refunded", "needs_review"] as PaymentLinkState[]) {
+      expect(adminPaymentLinkUrl(unpaid, checkout(state))).toBeNull();
+    }
+  });
+
+  it("never offers a link for a paid or cancelled order, or with an unsafe URL", () => {
+    expect(adminPaymentLinkUrl({ ...unpaid, paymentStatus: "paid" }, checkout("awaiting_payment"))).toBeNull();
+    expect(adminPaymentLinkUrl({ ...unpaid, workStatus: "cancelled" }, checkout("awaiting_payment"))).toBeNull();
+    expect(adminPaymentLinkUrl(unpaid, checkout("awaiting_payment", "https://evil.example/pay"))).toBeNull();
+    expect(adminPaymentLinkUrl(unpaid, checkout("awaiting_payment", null))).toBeNull();
   });
 });

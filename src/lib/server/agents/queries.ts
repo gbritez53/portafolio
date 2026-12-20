@@ -265,8 +265,8 @@ export async function loadOwnerOrders(scope: AgentScope, filter: { id?: string }
     checkouts: checkouts
       .filter((row) => row.orderId === order.id)
       .map((row): OwnerCheckout => ({
+        // The URL follows the agent rule: only while the link can still be paid (never for a closed or expired one).
         ...toAgentCheckout(row, order.paymentStatus, payments.filter((payment) => payment.orderId === order.id), now),
-        url: row.url || null,
         stripeSessionId: row.stripeSessionId,
         paymentIntentId: row.paymentIntentId,
         paymentId: row.paymentId,

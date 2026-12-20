@@ -273,7 +273,7 @@ describe("orders, payment and delivery (Clara scenario)", () => {
     expect((await post(deliveries.POST, other, { orderId, expectedVersion: order.version })).status).toBe(404);
     const delivered = await post(deliveries.POST, dot, { orderId, expectedVersion: order.version, note: "Enviado a Clara (ficticio)" });
     expect(delivered.body.order).toMatchObject({ workStatus: "delivered", progressPercent: 100 });
-    expect(await one("SELECT source, evidence_text FROM agent_activity WHERE entity_id = ? AND action = 'order.delivered'", [orderId])).toMatchObject({ source: "agent", evidence_text: expect.stringContaining("simulado") });
+    expect(await one("SELECT source, evidence_text FROM agent_activity WHERE entity_id = ? AND action = 'order.delivered'", [orderId])).toMatchObject({ source: "agent", evidence_text: "Cobro de prueba (no es un ingreso real), verificado por el servidor." });
 
     const mission = (await call(me.GET as never, { agentId: dot })).body;
     expect(mission.metrics).toMatchObject({ collectedCents: 0, progressPercent: 0, simulated: { collectedCents: 2500, payments: 1 }, taxBaseCents: null, vatCents: null });

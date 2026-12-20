@@ -115,6 +115,7 @@ describe("confirmationText", () => {
   it("describes the remaining states without claiming a confirmation", () => {
     expect(confirmationText("not_generated", null)).toBe("Todavía no hay enlace de pago para este pedido.");
     expect(confirmationText("expired", checkout({ status: "expired", state: "expired" }))).toBe("El enlace caducó sin un pago confirmado.");
+    expect(confirmationText("canceled", checkout({ status: "canceled", state: "canceled" }))).toBe("El enlace se canceló sin un pago confirmado.");
     expect(confirmationText("failed", checkout({ status: "failed", state: "failed" }))).toBe("Stripe no pudo completar el pago.");
     expect(plain(confirmationText("refunded", checkout({ status: "paid", state: "refunded", refundedCents: 2500 })))).toBe("Reembolsado por completo: 25,00 €");
     expect(confirmationText("refunded", null)).toBe("Reembolsado por completo.");

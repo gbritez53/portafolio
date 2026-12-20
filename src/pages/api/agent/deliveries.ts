@@ -37,7 +37,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
     const activity = activityStatement({
       agentId, actor: "agent", source: "agent", action: "order.delivered", entityType: "order", entityId: order.id,
       result: "Entregado", summary: `${order.code} · ${order.deliverables.length} entregable(s)${note ? ` · ${note}` : ""}`,
-      evidenceText: order.paymentSimulated ? "Cobro simulado (pruebas locales), verificado por el servidor." : "Cobro verificado por el servidor.",
+      evidenceText: order.paymentSimulated ? "Cobro de prueba (no es un ingreso real), verificado por el servidor." : "Cobro verificado por el servidor.",
     }, { onlyIfChanged: true });
     const results = await database.batch([
       {

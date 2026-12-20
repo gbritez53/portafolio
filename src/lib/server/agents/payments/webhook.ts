@@ -24,9 +24,9 @@ async function process(event: VerifiedStripeEvent, gateway: StripeGateway): Prom
   if (event.type.startsWith("checkout.session.")) {
     const record = await findCheckoutBySession(event.objectId);
     if (!record) return "unknown_session";
-    const updated = await applySnapshot(record, await gateway.retrieveCheckoutSession(event.objectId));
+    const updated = await applySnapshot(record, await gateway.retrieveCheckoutSession(event.objectId), "webhook");
     // A refund can be delivered before the payment is confirmed (it found no payment then): pick it up now.
-    if (updated.status === "paid") await syncRefunds(updated, gateway);
+    if (updated.status === "paid") await syncRefunds(updated, gateway, "webhook");
     return updated.status;
   }
   // charge.refunded
@@ -34,9 +34,9 @@ async function process(event: VerifiedStripeEvent, gateway: StripeGateway): Prom
   let record = await findCheckoutByPaymentIntent(event.paymentIntentId);
   if (!record) return "unknown_payment";
   if (record.status !== "paid" && record.stripeSessionId) {
-    record = await applySnapshot(record, await gateway.retrieveCheckoutSession(record.stripeSessionId));
+    record = await applySnapshot(record, await gateway.retrieveCheckoutSession(record.stripeSessionId), "webhook");
   }
-  return `refunds:${await syncRefunds(record, gateway)}`;
+  return `refunds:${await syncRefunds(record, gateway, "webhook")}`;
 }
 
 export async function handleStripeWebhook(rawBody: string, signature: string | null): Promise<WebhookResult> {

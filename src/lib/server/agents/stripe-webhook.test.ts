@@ -135,7 +135,7 @@ describe("confirming payments", () => {
     fake.pay(session);
     expect(await send("checkout.session.completed", session)).toMatchObject({ status: 200, body: { received: true } });
     const [payment] = await paymentsOf(orderId);
-    expect(payment).toMatchObject({ id: expect.any(String), kind: "payment", status: "confirmed", amount_cents: 4000, provider: "simulated", simulated: 1, confirmed_by: "stripe" });
+    expect(payment).toMatchObject({ id: expect.any(String), kind: "payment", status: "confirmed", amount_cents: 4000, provider: "simulated", simulated: 1, confirmed_by: "stripe:webhook" });
     const [link] = await rows("SELECT status, payment_id, payment_intent_id, fee_cents, net_cents FROM agent_checkout_sessions WHERE order_id = ?", [orderId]);
     expect(link).toMatchObject({ status: "paid", payment_id: payment.id, payment_intent_id: `pi_fake_${session}`, fee_cents: 85, net_cents: 3915 });
     expect((await linkOf(orderId)).checkout.state).toBe("paid");
@@ -239,7 +239,7 @@ describe("refunds", () => {
     await send("charge.refunded", "ch_1", { payment_intent: intent });
     const refunds = (await paymentsOf(orderId)).filter((row) => row.kind === "refund");
     expect(refunds.map((row) => row.amount_cents)).toEqual([2000, 3000]);
-    expect(refunds.every((row) => String(row.provider_ref).startsWith("stripe_test:re_") && row.confirmed_by === "stripe")).toBe(true);
+    expect(refunds.every((row) => String(row.provider_ref).startsWith("stripe_test:re_") && row.confirmed_by === "stripe:webhook")).toBe(true);
     expect((await linkOf(orderId)).checkout.state).toBe("refunded");
     expect((await linkOf(orderId)).paymentStatus).toBe("refunded");
   });
@@ -304,7 +304,8 @@ describe("switching from test to live (verifier B2)", () => {
     goLive();
     const refreshed = await asDot(dot.links.POST, "POST", { orderId: first.orderId, action: "refresh" });
     expect(refreshed.status).toBe(200);
-    expect(refreshed.body.checkout).toMatchObject({ state: "expired", url: null });
+    // A link canceled by the mode switch reads «Enlace cancelado», no longer «caducado».
+    expect(refreshed.body.checkout).toMatchObject({ state: "canceled", url: null });
     expect((await asOwner(owner.payments.POST, "POST", { action: "confirm", id: randomUUID(), orderId: second.orderId })).status).toBe(201);
     expect(await statusOf(second.orderId)).toEqual(["0:canceled"]);
   });

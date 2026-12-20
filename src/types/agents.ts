@@ -89,9 +89,12 @@ export const ORDER_PAYMENT_STATUS_LABELS: Record<OrderPaymentStatus, string> = {
 export type PaymentKind = "payment" | "refund";
 export type PaymentStatus = "pending" | "confirmed" | "failed";
 export type PaymentProviderId = "manual" | "simulated" | "stripe";
+/** Rules and labels: src/lib/agents/payment-origin.ts. */
+export type PaymentOrigin = "stripe_live" | "stripe_test" | "internal_simulation" | "manual";
+export type PaymentConfirmation = "webhook" | "sync" | "owner" | "unknown";
 export const PAYMENT_PROVIDER_LABELS: Record<PaymentProviderId, string> = {
   manual: "Confirmado manualmente",
-  simulated: "Simulado (solo pruebas locales)",
+  simulated: "Simulación interna (sin Stripe)",
   stripe: "Stripe",
 };
 
@@ -142,7 +145,7 @@ export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
   "intervention.resolved": "Intervención resuelta",
   "expense.recorded": "Gasto registrado",
   "payment.confirmed": "Cobro confirmado",
-  "payment.simulated": "Cobro simulado (solo pruebas locales)",
+  "payment.simulated": "Cobro de prueba",
   "payment.refunded": "Devolución registrada",
   "autonomo.draft_prepared": "Borrador de factura preparado",
   "autonomo.draft_deleted": "Borrador de factura eliminado",
@@ -296,6 +299,7 @@ export type PaymentLinkState =
   | "paid"
   | "failed"
   | "expired"
+  | "canceled"
   | "partially_refunded"
   | "refunded"
   | "needs_review";
@@ -303,12 +307,13 @@ export const PAYMENT_LINK_STATE_LABELS: Record<PaymentLinkState, string> = {
   not_generated: "Pendiente de generar enlace",
   generated: "Enlace generado",
   awaiting_payment: "Esperando pago",
-  processing: "Procesando pago",
+  processing: "Pago en procesamiento",
   paid: "Pago confirmado",
   failed: "Pago fallido",
   expired: "Enlace caducado",
+  canceled: "Enlace cancelado",
   partially_refunded: "Reembolso parcial",
-  refunded: "Reembolsado",
+  refunded: "Reembolso completo",
   needs_review: "Requiere revisión de Gabriel",
 };
 
@@ -353,6 +358,8 @@ export interface AgentPayment {
   note: string;
   confirmedAt: string | null;
   createdAt: string;
+  /** How it was confirmed; derived on the server, never the raw `confirmed_by` (it may hold the owner id). */
+  confirmation: PaymentConfirmation;
 }
 
 export interface AgentExpense {
@@ -520,8 +527,10 @@ export interface AgentSale {
   service: string;
   amountCents: number;
   paymentStatus: OrderPaymentStatus;
-  /** true: solo lo cubren cobros simulados (pruebas locales). */
+  /** true: solo lo cubren cobros de prueba (Stripe Sandbox o simulación interna). */
   simulated: boolean;
+  /** Origen del cobro que cubre la venta; null si no hay ninguno. */
+  paymentOrigin: PaymentOrigin | null;
   paidAt: string | null;
   /** Cobros confirmados menos devoluciones de esta venta (de su misma clase: reales o simulados). */
   collectedCents: number;

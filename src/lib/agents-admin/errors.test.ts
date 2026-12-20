@@ -19,7 +19,7 @@ describe("ownerForbiddenFrom", () => {
   });
 
   it("ignores 403 answers that are not about ownership, and other statuses", () => {
-    expect(ownerForbiddenFrom(403, { error: "El pago simulado solo está disponible en pruebas locales." })).toBeNull();
+    expect(ownerForbiddenFrom(403, { error: "El pago simulado solo está disponible en Preview y en desarrollo local; en producción está desactivado." })).toBeNull();
     expect(ownerForbiddenFrom(403, { error: "Solicitud no permitida." })).toBeNull();
     expect(ownerForbiddenFrom(409, { error: "x", code: "version_conflict" })).toBeNull();
     expect(ownerForbiddenFrom(401, { error: "x" })).toBeNull();

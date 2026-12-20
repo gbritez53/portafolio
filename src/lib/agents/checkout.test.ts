@@ -19,8 +19,8 @@ describe("paymentLinkState", () => {
     expect(paymentLinkState({ ...base, paymentStatus: "refunded", paidCents: 5000, refundedCents: 5000, checkout: { ...open, status: "paid" } })).toBe("refunded");
     expect(paymentLinkState({ ...base, checkout: { ...open, status: "needs_review" } })).toBe("needs_review");
     expect(PAYMENT_LINK_STATE_LABELS).toMatchObject({
-      not_generated: "Pendiente de generar enlace", generated: "Enlace generado", awaiting_payment: "Esperando pago", processing: "Procesando pago",
-      paid: "Pago confirmado", failed: "Pago fallido", expired: "Enlace caducado", partially_refunded: "Reembolso parcial", refunded: "Reembolsado",
+      not_generated: "Pendiente de generar enlace", generated: "Enlace generado", awaiting_payment: "Esperando pago", processing: "Pago en procesamiento",
+      paid: "Pago confirmado", failed: "Pago fallido", expired: "Enlace caducado", partially_refunded: "Reembolso parcial", refunded: "Reembolso completo", canceled: "Enlace cancelado",
     });
   });
 
@@ -30,6 +30,8 @@ describe("paymentLinkState", () => {
 
   it("shows an order paid by another way (manual) as paid even if its last link was cancelled", () => {
     expect(paymentLinkState({ ...base, paymentStatus: "paid", paidCents: 5000, checkout: { ...open, status: "canceled" } })).toBe("paid");
+    // A canceled link is its own state, no longer folded into «caducado».
+    expect(paymentLinkState({ ...base, checkout: { ...open, status: "canceled" } })).toBe("canceled");
   });
 });
 
@@ -39,6 +41,7 @@ describe("paymentLinkActions", () => {
     expect(paymentLinkActions("not_generated", order)).toEqual({ generate: true, copy: false, refresh: false });
     expect(paymentLinkActions("expired", order)).toEqual({ generate: true, copy: false, refresh: true });
     expect(paymentLinkActions("failed", order)).toEqual({ generate: true, copy: false, refresh: true });
+    expect(paymentLinkActions("canceled", order)).toEqual({ generate: true, copy: false, refresh: true });
     expect(paymentLinkActions("generated", order)).toEqual({ generate: false, copy: true, refresh: true });
     expect(paymentLinkActions("awaiting_payment", order)).toEqual({ generate: false, copy: true, refresh: true });
     expect(paymentLinkActions("paid", order)).toEqual({ generate: false, copy: false, refresh: true });

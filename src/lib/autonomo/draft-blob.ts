@@ -24,7 +24,7 @@ export interface DraftBlob {
   base: number;
   vatRate: VatRate;
   note: string;
-  /** Venta cubierta solo por cobros simulados (pruebas locales). */
+  /** Venta cubierta solo por cobros de prueba (Stripe Sandbox o simulación interna). */
   simulated: boolean;
 }
 

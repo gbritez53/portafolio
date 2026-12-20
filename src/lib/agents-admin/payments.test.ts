@@ -6,6 +6,7 @@ const payment = (kind: AgentPayment["kind"], amountCents: number, extra: Partial
   id: `${kind}-${amountCents}`,
   orderId: "o1",
   agentId: "a1",
+  confirmation: "owner",
   provider: "manual",
   providerRef: "ref",
   kind,

@@ -1,4 +1,5 @@
 // Filas de Turso -> objetos de la API (camelCase). Nunca exponen hashes ni ids de usuarios propietarios.
+import { paymentConfirmation } from "@/lib/agents/payment-origin";
 import type {
   ActivityActor, ActivityEntity, ActivitySource, Agent, AgentActivity, AgentExpense, AgentInstruction, AgentIntervention,
   AgentPayment, AgentSettings, CheckoutSessionStatus, AgentStatus, ApprovalDecision, Deliverable, InterventionStatus, InterventionUrgency, Level,
@@ -155,6 +156,7 @@ export function rowToPayment(row: Row): AgentPayment {
     note: text(row.note),
     confirmedAt: nullableText(row.confirmed_at),
     createdAt: text(row.created_at),
+    confirmation: paymentConfirmation({ provider: text(row.provider) as PaymentProviderId, providerRef: text(row.provider_ref), confirmedBy: text(row.confirmed_by) }),
   };
 }
 

@@ -58,6 +58,8 @@ export function confirmationText(state: PaymentLinkState, checkout: AgentCheckou
       return "Stripe no pudo completar el pago.";
     case "expired":
       return "El enlace caducó sin un pago confirmado.";
+    case "canceled":
+      return "El enlace se canceló sin un pago confirmado.";
     case "partially_refunded":
       return `Reembolsado parcialmente: ${formatCents(checkout?.refundedCents ?? 0)}`;
     case "refunded":
@@ -68,6 +70,6 @@ export function confirmationText(state: PaymentLinkState, checkout: AgentCheckou
 }
 
 /** The generate action renews an expired or failed link; only its label changes. */
-export const generateLabel = (state: PaymentLinkState) => (state === "not_generated" ? "Generar enlace de pago" : "Regenerar enlace caducado");
+export const generateLabel = (state: PaymentLinkState) => (state === "not_generated" ? "Generar enlace de pago" : state === "canceled" ? "Generar un enlace nuevo" : "Regenerar enlace caducado");
 
 export const interventionMessage = (order: Pick<PaymentOrder, "code">) => `Necesito ayuda con el cobro del pedido ${order.code}.`;

@@ -251,7 +251,7 @@ describe("status, expiry and renewal", () => {
     expect(refreshed.body.checkout.state).toBe("paid");
     expect(refreshed.body.order.paymentStatus).toBe("paid");
     const [payment] = await rows("SELECT * FROM agent_payments WHERE order_id = ?", [orderId]);
-    expect(payment).toMatchObject({ provider: "simulated", simulated: 1, kind: "payment", status: "confirmed", amount_cents: 4000, confirmed_by: "stripe" });
+    expect(payment).toMatchObject({ provider: "simulated", simulated: 1, kind: "payment", status: "confirmed", amount_cents: 4000, confirmed_by: "stripe:sync" });
     expect(String(payment.provider_ref)).toMatch(/^stripe_test:pi_/);
     expect((await asDot(dot.me.GET)).body.metrics.collectedCents).toBe(before);
     const [activity] = await rows("SELECT actor, actor_id, source FROM agent_activity WHERE entity_id = ? AND action = 'payment.simulated'", [orderId]);

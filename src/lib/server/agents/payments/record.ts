@@ -39,7 +39,7 @@ function activityFor(provider: PaymentProvider, input: RecordPaymentInput) {
     entityType: "order", entityId: input.order.id, result,
     // La nota del propietario queda solo en el pago: el resumen de actividad tambien lo lee el agente.
     summary: `${input.order.code} · ${formatEuros(input.amountCents)}`,
-    evidenceText: provider.simulated ? "Pago simulado (solo pruebas locales): no cuenta como ingreso real." : provider.label,
+    evidenceText: provider.simulated ? "Simulación interna (sin Stripe): no cuenta como ingreso real." : provider.label,
   }, { onlyIfChanged: true });
 }
 

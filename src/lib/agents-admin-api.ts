@@ -180,5 +180,5 @@ export const confirmPayment = (body: { id: string; orderId: string; commissionCe
 export const refundPayment = (body: { id: string; orderId: string; amountCents: number; note?: string }) =>
   request<PaymentResult>("payments", send("POST", { action: "refund", ...body }));
 
-/** Solo pruebas locales: el servidor lo rechaza en produccion y nunca cuenta como ingreso real. */
+/** Simulación interna (sin Stripe), solo en Preview y en local: el servidor lo rechaza en produccion y nunca cuenta como ingreso real. */
 export const simulatePayment = (body: { id: string; orderId: string }) => request<PaymentResult>("simulated-payment", send("POST", body));

@@ -34,6 +34,7 @@ const linkTone: Record<PaymentLinkState, Tone> = {
   paid: "success",
   failed: "danger",
   expired: "neutral",
+  canceled: "neutral",
   partially_refunded: "warning",
   refunded: "danger",
   needs_review: "danger",

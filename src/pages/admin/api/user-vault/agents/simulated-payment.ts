@@ -11,8 +11,10 @@ import { checkSimulatedPayment } from "@/lib/agents/orders";
 export const prerender = false;
 
 /**
- * "Simular pago (solo pruebas locales)". En produccion siempre 403. El cobro queda con provider = 'simulated' y
- * simulated = 1: desbloquea la entrega de un pedido de prueba para probar el flujo, pero nunca cuenta como ingreso real.
+ * "Simular cobro interno (sin Stripe)": solo en Preview y en local; en produccion siempre 403. No pasa por Stripe ni por
+ * el webhook. El cobro queda con provider = 'simulated' y simulated = 1 (sin referencia stripe_test:): desbloquea la
+ * entrega de un pedido de prueba para probar el flujo, pero nunca cuenta como ingreso real. Cancela antes el enlace
+ * de Stripe activo, si lo hay.
  * Un pedido real lo rechaza (409), y la base de datos tambien (trigger, D9).
  */
 export const POST: APIRoute = async ({ locals, request }) => {
@@ -33,7 +35,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
     if (!released.ok) return failCode(released.error, released.status, released.code);
     const result = await recordPayment(getPaymentProvider("simulated"), {
       paymentId: body.id, order: { id: order.id, agentId: order.agentId, code: order.code }, kind: "payment",
-      amountCents: order.amountCents, commissionCents: 0, note: "Pago simulado (solo pruebas locales)", ownerUserId: owner.userId,
+      amountCents: order.amountCents, commissionCents: 0, note: "Simulación interna (sin Stripe)", ownerUserId: owner.userId,
     });
     return paymentResponse(result, order.id);
   } catch (error) {

@@ -1,5 +1,6 @@
 // Stripe in the owner panel: labels and checks over data the server already sent. The server decides every state.
-import { PAYMENT_PROVIDER_LABELS, type AgentPayment } from "@/types/agents";
+import { isStripeOrigin, PAYMENT_ORIGIN_LABELS, paymentOrigin } from "@/lib/agents/payment-origin";
+import type { AgentPayment, OrderPaymentStatus, OrderWorkStatus, OwnerCheckout } from "@/types/agents";
 
 /**
  * Client copy of REVIEW_REASONS (src/lib/server/agents/payments/checkout.ts), which is server-only.
@@ -19,19 +20,39 @@ const REVIEW_REASON_LABELS: Record<string, string> = {
 
 export const reviewReasonLabel = (reason: string) => (reason ? REVIEW_REASON_LABELS[reason] ?? "Revisa este cobro en Stripe." : "");
 
-/** Test-mode Stripe payments are stored as simulated with a `stripe_test:` reference (decision D1). */
-const isStripeTest = (payment: AgentPayment) => payment.providerRef.startsWith("stripe_test:");
+export const isStripePayment = (payment: AgentPayment) => isStripeOrigin(paymentOrigin(payment));
 
-export const isStripePayment = (payment: AgentPayment) => payment.provider === "stripe" || isStripeTest(payment);
-
-export function paymentProviderLabel(payment: AgentPayment): string {
-  if (payment.provider === "stripe") return "Stripe";
-  if (isStripeTest(payment)) return "Stripe (prueba)";
-  return PAYMENT_PROVIDER_LABELS[payment.provider];
-}
+/** Origin of the payment: Stripe (real), Stripe Sandbox (test), internal simulation or manual. */
+export const paymentProviderLabel = (payment: AgentPayment): string => PAYMENT_ORIGIN_LABELS[paymentOrigin(payment)];
 
 /** The confirmed charge of the order came through Stripe: its refunds are made in Stripe, never recorded by hand. */
 export const paidThroughStripe = (payments: AgentPayment[]) =>
   payments.some((payment) => payment.kind === "payment" && payment.status === "confirmed" && isStripePayment(payment));
 
 export const stripeModeLabel = (livemode: boolean) => (livemode ? "Real" : "Prueba");
+
+/** Hosted Stripe Checkout pages live on this exact host; anything else is never opened or copied from the panel. */
+const STRIPE_CHECKOUT_HOST = "checkout.stripe.com";
+
+/** The URL itself when it is an https page on checkout.stripe.com, without credentials or a custom port; otherwise null. */
+export function safeStripeCheckoutUrl(value: string | null | undefined): string | null {
+  if (!value) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  const ok = url.protocol === "https:" && url.hostname === STRIPE_CHECKOUT_HOST && !url.port && !url.username && !url.password;
+  return ok ? value : null;
+}
+
+/**
+ * The link Gabriel may open or copy: only a valid Stripe URL of a link that is generated or awaiting payment, on an
+ * unpaid order that is not cancelled. Opening or copying it is local to the browser: no request, no state change.
+ */
+export function adminPaymentLinkUrl(order: { workStatus: OrderWorkStatus; paymentStatus: OrderPaymentStatus }, checkout: OwnerCheckout): string | null {
+  if (order.workStatus === "cancelled" || order.paymentStatus !== "unpaid") return null;
+  if (checkout.state !== "generated" && checkout.state !== "awaiting_payment") return null;
+  return safeStripeCheckoutUrl(checkout.url);
+}

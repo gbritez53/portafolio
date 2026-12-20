@@ -3,6 +3,7 @@
 import { orderPaymentStatus } from "@/lib/agents/orders";
 import { getTurso } from "@/lib/turso";
 import { listAgents, loadAllSettings, loadExpenses, loadOrders, loadPayments, loadScopedMetrics } from "@/lib/server/agents/queries";
+import { paymentOrigin } from "@/lib/agents/payment-origin";
 import { SIMULATED_LABEL, type AgentPayment, type AgentSale, type SalesReport, type SalesTotals } from "@/types/agents";
 
 /** A payment that came through Stripe: live (`stripe`) or test mode (stored as simulated, see D1). */
@@ -73,6 +74,7 @@ export async function loadSalesReport(ownerUserId: string): Promise<SalesReport>
       amountCents: order.amountCents,
       paymentStatus: order.paymentStatus,
       simulated,
+      paymentOrigin: charge ? paymentOrigin(charge) : null,
       sandbox: order.sandbox,
       paidAt: charge?.confirmedAt ?? null,
       collectedCents,

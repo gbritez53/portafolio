@@ -12,6 +12,7 @@ import { getTurso } from "@/lib/turso";
 import { formatEuros } from "@/lib/agents/format";
 import { checkLinkEligibility, checkLinkMode } from "@/lib/agents/checkout";
 import { activityStatement } from "@/lib/server/agents/activity";
+import { PAYMENT_CONFIRMATION_LABELS, stripeConfirmedBy, type StripeChannel } from "@/lib/agents/payment-origin";
 import { nowIso } from "@/lib/server/agents/api";
 import { currentEnvironment, ENVIRONMENT_UNVERIFIED_MESSAGE } from "@/lib/server/environment";
 import { currentCheckout, loadCheckouts, loadOrders, loadQuotes } from "@/lib/server/agents/queries";
@@ -93,6 +94,8 @@ async function orderOf(record: CheckoutRecord): Promise<Order> {
 }
 
 const evidence = (record: CheckoutRecord) => (record.livemode ? "Stripe Checkout" : "Stripe Checkout en modo prueba: no cuenta como ingreso real.");
+/** Evidence of a confirmed Stripe row: the link mode plus the channel that found it (webhook or a query to Stripe). */
+const confirmedEvidence = (record: CheckoutRecord, channel: StripeChannel) => `${evidence(record)} ${PAYMENT_CONFIRMATION_LABELS[channel]}.`;
 const isoFromUnix = (seconds: number) => new Date(seconds * 1000).toISOString();
 
 /**
@@ -164,7 +167,7 @@ async function markReview(record: CheckoutRecord, reason: keyof typeof REVIEW_RE
 }
 
 /** Records the confirmed payment once; a payment that collides with another confirmed one becomes a review case. */
-async function confirm(record: CheckoutRecord, snapshot: CheckoutSnapshot): Promise<CheckoutRecord> {
+async function confirm(record: CheckoutRecord, snapshot: CheckoutSnapshot, channel: StripeChannel): Promise<CheckoutRecord> {
   const order = await orderOf(record);
   if (snapshot.amountTotal !== record.amountCents || order.amountCents !== record.amountCents) return markReview(record, "amount_mismatch");
   if (snapshot.currency !== "eur") return markReview(record, "currency_mismatch");
@@ -180,15 +183,15 @@ async function confirm(record: CheckoutRecord, snapshot: CheckoutSnapshot): Prom
     agentId: record.agentId, actor: "system", actorId: "stripe", source: "server",
     action: record.livemode ? "payment.confirmed" : "payment.simulated", entityType: "order", entityId: record.orderId,
     result: record.livemode ? "Cobrado con Stripe" : "Cobro de prueba con Stripe", summary: `${order.code} · ${formatEuros(record.amountCents)}`,
-    evidenceText: evidence(record),
+    evidenceText: confirmedEvidence(record, channel),
   }, { onlyIfChanged: true });
   const results = await (await getTurso()).batch([
     {
       sql: `INSERT INTO agent_payments (id, order_id, agent_id, provider, provider_ref, kind, amount_cents, commission_cents, status, simulated,
           note, confirmed_by, confirmed_at, created_at)
-        VALUES (?, ?, ?, ?, ?, 'payment', ?, 0, 'confirmed', ?, '', 'stripe', ?, ?)
+        VALUES (?, ?, ?, ?, ?, 'payment', ?, 0, 'confirmed', ?, '', ?, ?, ?)
         ON CONFLICT DO NOTHING`,
-      args: [record.id, record.orderId, record.agentId, provider, providerRef, record.amountCents, record.livemode ? 0 : 1, now, now],
+      args: [record.id, record.orderId, record.agentId, provider, providerRef, record.amountCents, record.livemode ? 0 : 1, stripeConfirmedBy(channel), now, now],
     },
     activity.statement,
     {
@@ -210,8 +213,9 @@ async function confirm(record: CheckoutRecord, snapshot: CheckoutSnapshot): Prom
 /**
  * Applies the current state of a session as read from the Stripe API. Out-of-order or repeated events are harmless
  * because the decision never depends on the event payload, only on this fresh snapshot and on guarded transitions.
+ * `channel` only records how the snapshot was reached (a webhook, or a query to Stripe); it never changes the decision.
  */
-export async function applySnapshot(record: CheckoutRecord, snapshot: CheckoutSnapshot): Promise<CheckoutRecord> {
+export async function applySnapshot(record: CheckoutRecord, snapshot: CheckoutSnapshot, channel: StripeChannel): Promise<CheckoutRecord> {
   const identity =
     snapshot.id === record.stripeSessionId &&
     snapshot.metadata.checkout_id === record.id &&
@@ -236,7 +240,7 @@ export async function applySnapshot(record: CheckoutRecord, snapshot: CheckoutSn
     case "expired":
       return transition(record, ["creating", "open"], "expired", { clearUrl: true }, { action: "payment_link.expired", result: "Enlace caducado" });
     case "complete": {
-      if (snapshot.paymentStatus === "paid") return confirm(record, snapshot);
+      if (snapshot.paymentStatus === "paid") return confirm(record, snapshot, channel);
       if (snapshot.paymentStatus === "no_payment_required") return markReview(record, "no_payment_required");
       const failed = snapshot.paymentIntentStatus === "requires_payment_method" || snapshot.paymentIntentStatus === "canceled";
       return failed
@@ -247,7 +251,7 @@ export async function applySnapshot(record: CheckoutRecord, snapshot: CheckoutSn
 }
 
 /** Records every succeeded Stripe refund of a paid link once (UNIQUE provider/provider_ref), never above what was paid. */
-export async function syncRefunds(record: CheckoutRecord, gateway: StripeGateway): Promise<number> {
+export async function syncRefunds(record: CheckoutRecord, gateway: StripeGateway, channel: StripeChannel): Promise<number> {
   if (record.status !== "paid" || !record.paymentIntentId || !record.paymentId) return 0;
   const refunds = (await gateway.listRefunds(record.paymentIntentId)).filter((refund) => refund.status === "succeeded" && refund.currency === "eur" && refund.amount > 0);
   if (refunds.length === 0) return 0;
@@ -260,18 +264,18 @@ export async function syncRefunds(record: CheckoutRecord, gateway: StripeGateway
     const providerRef = record.livemode ? refund.id : `stripe_test:${refund.id}`;
     const activity = activityStatement({
       agentId: record.agentId, actor: "system", actorId: "stripe", source: "server", action: "payment.refunded", entityType: "order",
-      entityId: record.orderId, result: "Devolución registrada en Stripe", summary: `${order.code} · ${formatEuros(refund.amount)}`, evidenceText: evidence(record),
+      entityId: record.orderId, result: "Devolución registrada en Stripe", summary: `${order.code} · ${formatEuros(refund.amount)}`, evidenceText: confirmedEvidence(record, channel),
     }, { onlyIfChanged: true });
     const now = nowIso();
     const results = await database.batch([
       {
         sql: `INSERT INTO agent_payments (id, order_id, agent_id, provider, provider_ref, kind, amount_cents, commission_cents, status, simulated,
             note, confirmed_by, confirmed_at, created_at)
-          SELECT ?, ?, ?, ?, ?, 'refund', ?, 0, 'confirmed', ?, '', 'stripe', ?, ?
+          SELECT ?, ?, ?, ?, ?, 'refund', ?, 0, 'confirmed', ?, '', ?, ?, ?
           WHERE (SELECT COALESCE(SUM(CASE WHEN kind = 'refund' THEN -amount_cents ELSE amount_cents END), 0)
             FROM agent_payments WHERE order_id = ? AND status = 'confirmed' AND simulated = ?) >= ?
           ON CONFLICT DO NOTHING`,
-        args: [randomUUID(), record.orderId, record.agentId, provider, providerRef, refund.amount, simulated, now, now, record.orderId, simulated, refund.amount],
+        args: [randomUUID(), record.orderId, record.agentId, provider, providerRef, refund.amount, simulated, stripeConfirmedBy(channel), now, now, record.orderId, simulated, refund.amount],
       },
       activity.statement,
     ], "write");
@@ -362,7 +366,7 @@ export async function generatePaymentLink(agentId: string, orderId: string): Pro
         const { snapshot } = await expireOrRead(stripe.gateway, active.stripeSessionId);
         // Stripe no longer knows the session (null): nobody can pay it, so it is closed here.
         active = snapshot
-          ? await applySnapshot(active, snapshot)
+          ? await applySnapshot(active, snapshot, "sync")
           : await transition(active, ["open"], "expired", { clearUrl: true }, { action: "payment_link.expired", result: "Enlace caducado" });
       }
     } catch (error) {
@@ -423,8 +427,8 @@ export async function refreshPaymentLink(agentId: string, orderId: string): Prom
 export async function refreshRecord(latest: CheckoutRecord, gateway: StripeGateway): Promise<LinkResult> {
   if (!latest.stripeSessionId) return { ok: true, record: latest, created: false };
   try {
-    const record = await applySnapshot(latest, await gateway.retrieveCheckoutSession(latest.stripeSessionId));
-    await syncRefunds(record, gateway);
+    const record = await applySnapshot(latest, await gateway.retrieveCheckoutSession(latest.stripeSessionId), "sync");
+    await syncRefunds(record, gateway, "sync");
     return { ok: true, record, created: false };
   } catch (error) {
     return failure(502, "stripe_error", error instanceof StripeGatewayError ? error.message : "No se ha podido contactar con Stripe.");
@@ -489,7 +493,7 @@ export async function releaseLinksForManualPayment(orderId: string, ownerUserId:
     return { ok: true };
   }
   // Stripe refused to expire it: the customer just finished. Apply what Stripe says.
-  const record = await applySnapshot(active, result.snapshot!);
+  const record = await applySnapshot(active, result.snapshot!, "sync");
   if (record.status === "paid") return failure(409, "already_paid", "Stripe acaba de confirmar el cobro de este pedido. No se ha registrado otro.");
   if (record.status === "processing") return releaseLinksForManualPayment(orderId, ownerUserId);
   return { ok: true };
