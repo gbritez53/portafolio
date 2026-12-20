@@ -8,7 +8,7 @@ interface CopyButtonProps {
   disabled?: boolean;
 }
 
-async function copyText(value: string): Promise<void> {
+export async function copyText(value: string): Promise<void> {
   if (navigator.clipboard?.writeText) {
     await navigator.clipboard.writeText(value);
     return;

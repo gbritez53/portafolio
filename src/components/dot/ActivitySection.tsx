@@ -3,7 +3,8 @@ import { BadgeCheck, PenLine } from "lucide-react";
 import { formatDateTime, isHttpLink } from "@/lib/dot/format";
 import { activityActorLabel, activitySourceLabel } from "@/lib/dot/rules";
 import { Badge, EmptyState, Field, Section, Select } from "@/components/dot/ui";
-import { ACTIVITY_ACTION_LABELS, type AgentActivity } from "@/types/agents";
+import { activityTitle } from "@/lib/agents/payment-origin";
+import type { AgentActivity } from "@/types/agents";
 
 /** Historial de solo lectura generado por el servidor. Nadie puede editarlo ni borrarlo desde aqui. */
 export function ActivitySection({ activity, agentName }: { activity: AgentActivity[]; agentName: string }) {
@@ -53,7 +54,7 @@ export function ActivitySection({ activity, agentName }: { activity: AgentActivi
                     </Badge>
                   </td>
                   <td className="px-3 py-2">{activityActorLabel(entry.actor, agentName)}</td>
-                  <td className="px-3 py-2">{ACTIVITY_ACTION_LABELS[entry.action] ?? entry.action}</td>
+                  <td className="px-3 py-2">{activityTitle(entry)}</td>
                   <td className="px-3 py-2">
                     {entry.summary || entry.result || "—"}
                     {entry.evidenceText && <span className="block text-xs text-[var(--muted-strong)]">Evidencia: {entry.evidenceText}</span>}

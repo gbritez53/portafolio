@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, CreditCard, FlaskConical, Package, ReceiptText, Undo2 } from "lucide-react";
+import { ChevronDown, CreditCard, FlaskConical, Package, ReceiptText, TriangleAlert, Undo2 } from "lucide-react";
 import type { AgentsViewProps } from "@/components/agents/AgentsPage";
 import { ActivityTimeline, Badge, Details, EmptyState, ErrorState, ExternalUrl, FilterChips, InlineError, Panel, paymentTone, ProgressBar, ResourceView, smallButtonClass, smallPrimaryButtonClass, TextBlock, workTone, type Tone } from "@/components/agents/ui";
 import { FinanceDialog, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from "@/components/finances/FinanceDialog";
@@ -8,14 +8,16 @@ import { confirmPayment, listIntegrations, listOrders, listQuotes, refundPayment
 import { centsToInput, formatCents, formatDateTime, formatDay, parseEurosInput, safeExternalUrl } from "@/lib/agents-admin/format";
 import { countBy } from "@/lib/agents-admin/filters";
 import { refundableCents } from "@/lib/agents-admin/payments";
-import { paidThroughStripe, paymentProviderLabel, reviewReasonLabel, stripeModeLabel } from "@/lib/agents-admin/stripe";
+import { adminPaymentLinkUrl, paidThroughStripe, reviewReasonLabel, stripeModeLabel } from "@/lib/agents-admin/stripe";
+import { PAYMENT_CONFIRMATION_LABELS, PAYMENT_ORIGIN_LABELS, paymentOrigin } from "@/lib/agents/payment-origin";
+import { PaymentLinkActions, PaymentOriginBadge } from "@/components/agents/payments-ui";
 import {
   ORDER_PAYMENT_STATUS_LABELS,
   ORDER_WORK_STATUS_LABELS,
   PAYMENT_LINK_STATE_LABELS,
-  SIMULATED_LABEL,
   type OrderPaymentStatus,
   type OrderWorkStatus,
+  type AgentPayment,
   type OwnerCheckout,
   type OwnerOrder,
   type PaymentLinkState,
@@ -39,6 +41,19 @@ const linkTone: Record<PaymentLinkState, Tone> = {
   refunded: "danger",
   needs_review: "danger",
 };
+
+/** Text under the internal simulation button and in its dialog (S3, verbatim). */
+export const INTERNAL_SIMULATION_EXPLANATION =
+  "Esta acción registra un cobro ficticio directamente en el sistema. No procesa una tarjeta ni comprueba la integración con Stripe. Si existe un enlace de pago activo, se cancelará.";
+
+/** A Stripe link of the order that the customer can still pay. */
+const hasActiveLink = (order: OwnerOrder) => order.checkouts.some((checkout) => checkout.state === "generated" || checkout.state === "awaiting_payment");
+
+/** The confirmed charge of the order, if any: it gives the origin of the payment. */
+const confirmedCharge = (order: OwnerOrder) => order.payments.find((item) => item.kind === "payment" && item.status === "confirmed") ?? null;
+
+/** Links that can no longer start a payment: kept as history only. */
+const CLOSED_STATES: PaymentLinkState[] = ["paid", "expired", "canceled", "failed", "partially_refunded", "refunded"];
 
 export function OrdersView({ admin, agentNames, showToast }: AgentsViewProps) {
   const orders = useAgentsResource(admin.enabled, (signal) => listOrders({}, signal), `orders:${admin.revision}`, admin.handleError);
@@ -109,6 +124,7 @@ export function OrdersView({ admin, agentNames, showToast }: AgentsViewProps) {
                   quoteNumber={quoteNumbers[order.quoteId]}
                   simulationAllowed={simulationAllowed}
                   onAction={(kind) => setAction({ order, kind })}
+                  onToast={showToast}
                 />
               ))}
             </ul>
@@ -133,19 +149,20 @@ export function OrdersView({ admin, agentNames, showToast }: AgentsViewProps) {
         <SimulateDialog
           order={action.order}
           onClose={() => setAction(null)}
-          onSubmit={(id) => submit(() => simulatePayment({ id, orderId: action.order.id }), "Pago simulado registrado (no cuenta como ingreso)")}
+          onSubmit={(id) => submit(() => simulatePayment({ id, orderId: action.order.id }), "Cobro interno simulado (sin Stripe): no cuenta como ingreso")}
         />
       )}
     </Panel>
   );
 }
 
-function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction }: {
+function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction, onToast }: {
   order: OwnerOrder;
   agentNames: Record<string, string>;
   quoteNumber: string | undefined;
   simulationAllowed: boolean;
   onAction: (kind: PaymentAction) => void;
+  onToast: (message: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const detailId = `order-${order.id}`;
@@ -156,6 +173,7 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
   const canChargeReal = canCharge && !order.sandbox;
   const canSimulate = canCharge && order.sandbox && simulationAllowed;
   const canRefund = refundableCents(order.payments) > 0;
+  const charge = confirmedCharge(order);
 
   return (
     <li className="rounded-2xl border border-[var(--line)] bg-[var(--surface-soft)]">
@@ -168,7 +186,7 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
           {order.sandbox && <Badge tone="simulated"><FlaskConical aria-hidden="true" className="size-3.5" /> Pedido de prueba</Badge>}
           <Badge tone={workTone[order.workStatus]}>{ORDER_WORK_STATUS_LABELS[order.workStatus]}</Badge>
           <Badge tone={paymentTone[order.paymentStatus]}>{ORDER_PAYMENT_STATUS_LABELS[order.paymentStatus]}</Badge>
-          {order.paymentSimulated && <Badge tone="simulated"><FlaskConical aria-hidden="true" className="size-3.5" /> Cobro simulado</Badge>}
+          {charge && <PaymentOriginBadge origin={paymentOrigin(charge)} />}
           <span className="text-sm font-extrabold tabular-nums text-[var(--ink)]">{formatCents(order.amountCents)}</span>
           <ChevronDown aria-hidden="true" className={`size-4 transition ${open ? "rotate-180" : ""}`} />
           <span className="sr-only">{open ? "Ocultar detalle" : "Ver detalle"}</span>
@@ -185,7 +203,7 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
               ["Agente responsable", agentNames[order.agentId] ?? "—"],
               ["Servicio contratado", order.service],
               ["Importe", formatCents(order.amountCents)],
-              ["Estado del cobro", `${ORDER_PAYMENT_STATUS_LABELS[order.paymentStatus]}${order.paymentSimulated ? " (simulado, solo pruebas locales)" : ""}`],
+              ["Estado del cobro", `${ORDER_PAYMENT_STATUS_LABELS[order.paymentStatus]}${charge ? ` · ${PAYMENT_ORIGIN_LABELS[paymentOrigin(charge)]}` : ""}`],
               ["Estado del trabajo", ORDER_WORK_STATUS_LABELS[order.workStatus]],
               ["Fecha límite", formatDay(order.dueOn)],
               ["Revisiones", `${order.revisionsUsed} de ${order.revisionsIncluded} usadas`],
@@ -213,30 +231,16 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
             )}
           </div>
 
-          <div>
-            <h3 className="mb-2 text-sm font-extrabold text-[var(--ink)]">Cobros y devoluciones</h3>
-            {order.payments.length === 0 ? <p className="text-sm text-[var(--muted-strong)]">Sin cobros registrados.</p> : (
-              <ul className="space-y-1.5 text-sm">
-                {order.payments.map((item) => (
-                  <li key={item.id} className="flex flex-wrap items-center gap-2">
-                    <span className="font-bold">{item.kind === "refund" ? "Devolución" : "Cobro"} {item.kind === "refund" ? "−" : ""}{formatCents(item.amountCents)}</span>
-                    <Badge tone={item.simulated ? "simulated" : "success"}>{paymentProviderLabel(item)}</Badge>
-                    {item.commissionCents > 0 && <span className="text-xs text-[var(--muted-strong)]">Comisión {formatCents(item.commissionCents)}</span>}
-                    <span className="text-xs text-[var(--muted-strong)]">{formatDateTime(item.confirmedAt ?? item.createdAt)}</span>
-                    {item.note && <span className="w-full text-xs text-[var(--muted-strong)]">«{item.note}»</span>}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          <PaymentsList payments={order.payments} />
 
-          {order.checkouts.length > 0 && <CheckoutList checkouts={order.checkouts} />}
+          {order.checkouts.length > 0 && <CheckoutList order={order} onToast={onToast} />}
 
           <div className="flex flex-wrap gap-2">
             {canChargeReal && <button type="button" onClick={() => onAction("confirm")} className={smallPrimaryButtonClass}><ReceiptText aria-hidden="true" className="size-4" /> Registrar cobro</button>}
             {canRefund && <button type="button" onClick={() => onAction("refund")} className={smallButtonClass}><Undo2 aria-hidden="true" className="size-4" /> Registrar devolución</button>}
-            {canSimulate && <button type="button" onClick={() => onAction("simulate")} className={smallButtonClass}><FlaskConical aria-hidden="true" className="size-4" /> Simular pago (solo pruebas locales)</button>}
+            {canSimulate && <button type="button" onClick={() => onAction("simulate")} className={smallButtonClass}><FlaskConical aria-hidden="true" className="size-4" /> Simular cobro interno (sin Stripe)</button>}
           </div>
+          {canSimulate && <p className="text-xs text-[var(--muted-strong)]">{INTERNAL_SIMULATION_EXPLANATION}</p>}
 
           <div>
             <h3 className="mb-2 text-sm font-extrabold text-[var(--ink)]">Historial</h3>
@@ -248,8 +252,35 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
   );
 }
 
-/** Stripe links of the order, newest first, with the references and the fee the server already stored. */
-function CheckoutList({ checkouts }: { checkouts: OwnerCheckout[] }) {
+/** Payments and refunds of an order, each with its origin and how it was confirmed. */
+export function PaymentsList({ payments }: { payments: AgentPayment[] }) {
+  return (
+    <div>
+      <h3 className="mb-2 text-sm font-extrabold text-[var(--ink)]">Cobros y devoluciones</h3>
+      {payments.length === 0 ? <p className="text-sm text-[var(--muted-strong)]">Sin cobros registrados.</p> : (
+        <ul className="space-y-1.5 text-sm">
+          {payments.map((item) => (
+            <li key={item.id} className="flex flex-wrap items-center gap-2">
+              <span className="font-bold">{item.kind === "refund" ? "Devolución" : "Cobro"} {item.kind === "refund" ? "−" : ""}{formatCents(item.amountCents)}</span>
+              <PaymentOriginBadge origin={paymentOrigin(item)} />
+              <span className="text-xs text-[var(--muted-strong)]">{PAYMENT_CONFIRMATION_LABELS[item.confirmation]}</span>
+              {item.commissionCents > 0 && <span className="text-xs text-[var(--muted-strong)]">Comisión {formatCents(item.commissionCents)}</span>}
+              <span className="text-xs text-[var(--muted-strong)]">{formatDateTime(item.confirmedAt ?? item.createdAt)}</span>
+              {item.note && <span className="w-full text-xs text-[var(--muted-strong)]">«{item.note}»</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Stripe links of the order, newest first, with the references and the fee the server already stored. Only a
+ * payable link offers «Abrir» and «Copiar»; closed links stay as history and cannot start another payment.
+ */
+export function CheckoutList({ order, onToast }: { order: OwnerOrder; onToast: (message: string) => void }) {
+  const checkouts: OwnerCheckout[] = order.checkouts;
   return (
     <div>
       <h3 className="mb-2 flex items-center gap-2 text-sm font-extrabold text-[var(--ink)]"><CreditCard aria-hidden="true" className="size-4" /> Enlaces de pago de Stripe</h3>
@@ -277,11 +308,21 @@ function CheckoutList({ checkouts }: { checkouts: OwnerCheckout[] }) {
                 {reviewReasonLabel(checkout.reviewReason) || "Revisa este cobro en Stripe."}
               </p>
             )}
+            <LinkAccess order={order} checkout={checkout} onToast={onToast} />
           </li>
         ))}
       </ul>
     </div>
   );
+}
+
+function LinkAccess({ order, checkout, onToast }: { order: OwnerOrder; checkout: OwnerCheckout; onToast: (message: string) => void }) {
+  const url = adminPaymentLinkUrl(order, checkout);
+  if (url) return <PaymentLinkActions url={url} livemode={checkout.livemode} onToast={onToast} />;
+  if (CLOSED_STATES.includes(checkout.state)) {
+    return <p className="mt-2 text-xs text-[var(--muted-strong)]">Enlace cerrado: se conserva como historial y no puede iniciar otro pago.</p>;
+  }
+  return null;
 }
 
 function DialogActions({ onClose, saving, label }: { onClose: () => void; saving: boolean; label: string }) {
@@ -317,7 +358,7 @@ function ConfirmPaymentDialog({ order, onClose, onSubmit }: { order: OwnerOrder;
         <p className="rounded-2xl bg-[var(--surface-muted)] p-3 text-sm text-[var(--ink)]">
           Confirmas que has recibido <strong>{formatCents(order.amountCents)}</strong> de {order.clientName}. El importe lo fija el servidor desde el pedido. Cuenta como ingreso real.
         </p>
-        {order.checkouts.some((checkout) => checkout.state === "generated" || checkout.state === "awaiting_payment") && (
+        {hasActiveLink(order) && (
           <p className="text-xs text-[var(--muted-strong)]">El enlace de pago de Stripe abierto se cerrará antes de registrar el cobro, para que el cliente no pueda pagar dos veces.</p>
         )}
         <div>
@@ -390,13 +431,14 @@ function ManualRefundDialog({ order, onClose, onSubmit }: { order: OwnerOrder; o
   );
 }
 
-function SimulateDialog({ order, onClose, onSubmit }: { order: OwnerOrder; onClose: () => void; onSubmit: (id: string) => Promise<string> }) {
-  const [id] = useState(() => window.crypto.randomUUID());
+export function SimulateDialog({ order, onClose, onSubmit }: { order: OwnerOrder; onClose: () => void; onSubmit: (id: string) => Promise<string> }) {
+  const [id] = useState(() => globalThis.crypto.randomUUID());
+  const activeLink = hasActiveLink(order);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   return (
-    <FinanceDialog title="Simular pago (solo pruebas locales)" eyebrow={order.code} onClose={onClose}>
+    <FinanceDialog title="Simular cobro interno (sin Stripe)" eyebrow={order.code} onClose={onClose}>
       <form
         className="space-y-4 px-5 py-5 sm:px-7"
         onSubmit={async (event) => {
@@ -408,10 +450,16 @@ function SimulateDialog({ order, onClose, onSubmit }: { order: OwnerOrder; onClo
       >
         <p className="flex items-start gap-2 rounded-2xl border-2 border-dashed border-[var(--line-strong)] bg-[var(--surface-soft)] p-3 text-sm text-[var(--ink)]">
           <FlaskConical aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          <span>{SIMULATED_LABEL} Desbloquea la entrega del pedido para probar el flujo, pero no suma al objetivo, al margen ni a las ventas reales.</span>
+          <span>{INTERNAL_SIMULATION_EXPLANATION} Desbloquea la entrega de este pedido de prueba, pero no suma al objetivo, al margen ni a las ventas reales.</span>
         </p>
+        {activeLink && (
+          <p role="alert" data-testid="simulation-active-link-warning" className="flex items-start gap-2 rounded-2xl bg-[var(--warning-soft)] p-3 text-sm font-bold text-[var(--warning-text)]">
+            <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            <span>Este pedido tiene un enlace de pago de Stripe activo. Si continúas, el enlace se cancelará y el cliente ya no podrá pagar con él.</span>
+          </p>
+        )}
         <InlineError message={error} />
-        <DialogActions onClose={onClose} saving={saving} label="Simular pago" />
+        <DialogActions onClose={onClose} saving={saving} label={activeLink ? "Cancelar el enlace y simular el cobro" : "Simular cobro interno"} />
       </form>
     </FinanceDialog>
   );

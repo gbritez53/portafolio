@@ -1,6 +1,7 @@
 import { Info, Wallet } from "lucide-react";
 import type { AgentsViewProps } from "@/components/agents/AgentsPage";
 import { Badge, EmptyState, Panel, ResourceView, SimulatedBlock, Stat, type Tone } from "@/components/agents/ui";
+import { PaymentOriginBadge } from "@/components/agents/payments-ui";
 import { useAgentsResource } from "@/hooks/useAgentsAdmin";
 import { getSales } from "@/lib/agents-admin-api";
 import { formatCents, formatDateTime } from "@/lib/agents-admin/format";
@@ -72,6 +73,7 @@ function SalesList({ sales }: { sales: AgentSale[] }) {
               {sale.paymentRef && <p className="break-all text-xs text-[var(--muted-strong)]">Referencia del pago: <span className="font-mono">{sale.paymentRef}</span></p>}
             </div>
             <span className="flex flex-wrap gap-1.5">
+              {sale.paymentOrigin && <PaymentOriginBadge origin={sale.paymentOrigin} />}
               {sale.sandbox && <Badge tone="simulated">Pedido de prueba</Badge>}
               <Badge tone={billingTone[sale.billingStatus]}>{BILLING_STATUS_LABELS[sale.billingStatus]}</Badge>
             </span>

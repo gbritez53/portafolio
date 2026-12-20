@@ -3,7 +3,8 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, CircleCheck, ExternalLink, FlaskConical, LoaderCircle, PenLine, RefreshCw, type LucideIcon } from "lucide-react";
 import { formatDateTime, formatLongDay, formatTime, safeExternalUrl } from "@/lib/agents-admin/format";
-import { activityActionLabel, activityEntityLabel, activitySourceLabel, groupActivityByDay } from "@/lib/agents-admin/filters";
+import { activityEntityLabel, activitySourceLabel, groupActivityByDay } from "@/lib/agents-admin/filters";
+import { activityTitle } from "@/lib/agents/payment-origin";
 import { ACTIVITY_ACTOR_LABELS, type AgentActivity, type OpportunityStatus, type OrderPaymentStatus, type OrderWorkStatus, type QuoteStatus } from "@/types/agents";
 import type { Resource } from "@/hooks/useAgentsAdmin";
 
@@ -248,7 +249,7 @@ export function ActivityTimeline({ entries, agentNames, compact = false }: { ent
                   <span aria-hidden="true" className={`absolute -left-[23px] top-1.5 size-3 rounded-full border-2 border-[var(--surface)] ${entry.source === "server" ? "bg-[var(--success-text)]" : "bg-[var(--line-strong)]"}`} />
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <time dateTime={entry.createdAt} title={formatDateTime(entry.createdAt)} className="text-xs font-bold tabular-nums text-[var(--muted-strong)]">{formatTime(entry.createdAt)}</time>
-                    <span className="text-sm font-extrabold text-[var(--ink)]">{activityActionLabel(entry.action)}</span>
+                    <span className="text-sm font-extrabold text-[var(--ink)]">{activityTitle(entry)}</span>
                     <SourceBadge source={entry.source} agentName={agentName} />
                   </div>
                   {!compact && (
