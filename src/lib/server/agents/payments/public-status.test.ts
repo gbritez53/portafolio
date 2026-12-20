@@ -29,6 +29,15 @@ describe("publicPaymentStatus (success page)", () => {
     expect(await publicPaymentStatus("cs_test_review1")).toBe("pending");
   });
 
+  it("says failed when Stripe reported the payment as failed, and promises nothing for links closed without payment", async () => {
+    await insert("f", "cs_test_failed1", "failed");
+    await insert("g", "cs_test_expired1", "expired");
+    await insert("h", "cs_test_canceled1", "canceled");
+    expect(await publicPaymentStatus("cs_test_failed1")).toBe("failed");
+    expect(await publicPaymentStatus("cs_test_expired1")).toBe("unknown");
+    expect(await publicPaymentStatus("cs_test_canceled1")).toBe("unknown");
+  });
+
   it("gives nothing away for unknown, missing or malformed session ids", async () => {
     expect(await publicPaymentStatus("cs_test_unknown")).toBe("unknown");
     expect(await publicPaymentStatus(null)).toBe("unknown");
