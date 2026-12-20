@@ -1,13 +1,14 @@
 import { useMemo, useState } from "react";
 import { CircleCheck, History, PenLine } from "lucide-react";
+import { ListFilter, ListTools } from "@/components/agents/ListTools";
 import type { AgentsViewProps } from "@/components/agents/AgentsPage";
 import { ActivityFeed, Disclosure } from "@/components/agents/compact";
-import { EmptyState, FilterChips, Panel, ResourceView } from "@/components/agents/ui";
+import { EmptyState, Panel, ResourceView } from "@/components/agents/ui";
 import { labelClass, Select } from "@/components/finances/FinanceDialog";
 import { useAgentsResource } from "@/hooks/useAgentsAdmin";
 import { listActivity } from "@/lib/agents-admin-api";
-import { ACTIVITY_KIND_LABELS, activityClients, filterActivity, type ActivityKindId, type ActivityPeriod } from "@/lib/agents-admin/activity-presenter";
-import { countBy } from "@/lib/agents-admin/filters";
+import { activityHeadline, ACTIVITY_KIND_LABELS, activityClients, filterActivity, type ActivityKindId, type ActivityPeriod } from "@/lib/agents-admin/activity-presenter";
+import { searchRecords, countBy } from "@/lib/agents-admin/filters";
 import type { ActivitySource } from "@/types/agents";
 
 const LIMITS = [100, 250, 500];
@@ -21,6 +22,7 @@ const PERIODS: Array<{ id: ActivityPeriod; label: string }> = [
 ];
 
 export function ActivityView({ admin, agents, agentNames }: AgentsViewProps) {
+  const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(250);
   const [source, setSource] = useState<ActivitySource | "all">("all");
   const [period, setPeriod] = useState<ActivityPeriod>("all");
@@ -33,24 +35,29 @@ export function ActivityView({ admin, agents, agentNames }: AgentsViewProps) {
   const clients = useMemo(() => activityClients(entries), [entries]);
   const scoped = useMemo(() => filterActivity(entries, { client, agentId, kind, period }), [entries, client, agentId, kind, period]);
   const counts = useMemo(() => countBy(scoped, SOURCES, (entry) => entry.source), [scoped]);
-  const visible = source === "all" ? scoped : scoped.filter((entry) => entry.source === source);
+  const matching = source === "all" ? scoped : scoped.filter((entry) => entry.source === source);
+  const visible = searchRecords(matching, search, (entry) => [entry.clientName, entry.summary, activityHeadline(entry), entry.result]);
   const activeFilters = [client, agentId, kind].filter(Boolean).length;
 
   return (
-    <Panel title="Actividad" id="agents-activity" description="Historial del servidor, de solo lectura. Toca un acontecimiento para ver el detalle.">
+    <Panel title="Actividad" id="agents-activity" description="Abre una acción para ver quién la registró y consultar la evidencia.">
       <div className="mb-3 space-y-2">
-        <FilterChips<ActivityPeriod> label="Periodo" value={period} onChange={setPeriod} options={PERIODS} />
-        <FilterChips<ActivitySource | "all">
-          label="Filtrar por origen"
-          value={source}
-          onChange={setSource}
-          options={[
-            { id: "all", label: "Todo", count: counts.all },
-            { id: "server", label: "Verificado", count: counts.server },
-            { id: "agent", label: "Declarado por el agente", count: counts.agent },
-          ]}
-        />
-        <Disclosure summary="Más filtros" meta={activeFilters ? `${activeFilters} activos` : undefined}>
+        <ListTools label="Buscar en actividad" search={search} setSearch={setSearch} placeholder="Cliente, acción o referencia"
+          filtered={period !== "all" || source !== "all" || activeFilters > 0} visible={visible.length} total={entries.length}
+          onReset={() => { setPeriod("all"); setSource("all"); setClient(""); setAgentId(""); setKind(""); }}>
+          <ListFilter<ActivityPeriod> label="Periodo" value={period} onChange={setPeriod} options={PERIODS} />
+          <ListFilter<ActivitySource | "all">
+            label="Origen"
+            value={source}
+            onChange={setSource}
+            options={[
+              { id: "all", label: "Todo", count: counts.all },
+              { id: "server", label: "Verificado", count: counts.server },
+              { id: "agent", label: "Declarado por el agente", count: counts.agent },
+            ]}
+          />
+        </ListTools>
+        <Disclosure summary="Más filtros" meta={activeFilters ? `${activeFilters} activos` : `Últimos ${limit} registros`}>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label htmlFor="activity-client" className={labelClass}>Cliente</label>
@@ -74,9 +81,9 @@ export function ActivityView({ admin, agents, agentNames }: AgentsViewProps) {
               </Select>
             </div>
             <div>
-              <label htmlFor="activity-limit" className={labelClass}>Cargar</label>
+              <label htmlFor="activity-limit" className={labelClass}>Historial consultado</label>
               <Select id="activity-limit" value={limit} onChange={(event) => setLimit(Number(event.target.value))}>
-                {LIMITS.map((value) => <option key={value} value={value}>Últimas {value}</option>)}
+                {LIMITS.map((value) => <option key={value} value={value}>Últimos {value} registros</option>)}
               </Select>
             </div>
           </div>

@@ -1,13 +1,14 @@
 import { useMemo, useState } from "react";
 import { Check, ChevronDown, Download, ExternalLink, FileText, Inbox, MessageSquarePlus, PencilLine, X } from "lucide-react";
+import { ListFilter, ListTools } from "@/components/agents/ListTools";
 import type { AgentsViewProps } from "@/components/agents/AgentsPage";
 import { ActivityFeed, Disclosure } from "@/components/agents/compact";
-import { Badge, Details, EmptyState, ErrorState, FilterChips, InlineError, Panel, quoteTone, ResourceView, smallButtonClass, smallPrimaryButtonClass, TextBlock } from "@/components/agents/ui";
+import { Badge, Details, EmptyState, ErrorState, InlineError, Panel, quoteTone, ResourceView, smallButtonClass, smallPrimaryButtonClass, TextBlock } from "@/components/agents/ui";
 import { FinanceDialog, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from "@/components/finances/FinanceDialog";
 import { useAgentsResource } from "@/hooks/useAgentsAdmin";
 import { createInstruction, decideApproval, listApprovals, listQuotes } from "@/lib/agents-admin-api";
 import { approvalThresholdLabel, formatCents, formatDateTime, formatDay, madridDayKey } from "@/lib/agents-admin/format";
-import { countBy, sortApprovalInbox } from "@/lib/agents-admin/filters";
+import { searchRecords, countBy, sortApprovalInbox } from "@/lib/agents-admin/filters";
 import { quotePdfUrl } from "@/lib/agents/quote-pdf-url";
 import { quoteSendState } from "@/lib/agents/quote-send-state";
 import { APPROVAL_DECISION_LABELS, QUOTE_APPROVAL_STATE_LABELS, QUOTE_STATUS_LABELS, QUOTE_STATUSES, type ApprovalDecision, type OwnerQuote, type QuoteStatus } from "@/types/agents";
@@ -35,12 +36,18 @@ function ApprovalInbox({ admin, agents, agentNames, showToast }: AgentsViewProps
   const [instructing, setInstructing] = useState<OwnerQuote | null>(null);
   const [notice, setNotice] = useState("");
 
+  if (approvals.data?.length === 0 && !approvals.error && !notice && !deciding && !instructing) {
+    return <p id="agents-approvals" className="flex items-center gap-2 px-1 text-sm font-bold text-[var(--muted-strong)]">
+      <Check aria-hidden="true" className="size-4 text-[var(--success-text)]" /> Sin aprobaciones pendientes
+    </p>;
+  }
+
   return (
     <Panel
-      title="Bandeja de aprobaciones"
+      title="Presupuestos que necesitan tu aprobación"
       id="agents-approvals"
       actions={approvals.data && approvals.data.length > 0 ? <Badge tone="warning">{approvals.data.length} {approvals.data.length === 1 ? "pendiente" : "pendientes"}</Badge> : undefined}
-      description={`Los presupuestos que alcanzan ${approvalThresholdLabel(agents)} (sumando todo el trabajo) quedan bloqueados hasta tu decisión. La aprobación vale solo para la revisión que ves: cualquier cambio posterior la invalida.`}
+      description={`Desde ${approvalThresholdLabel(agents)} por encargo, incluidas las ampliaciones, debes aprobar cada nueva versión antes del envío.`}
     >
       {notice && <div className="mb-3"><ErrorState message={notice} /></div>}
       <ResourceView
@@ -264,25 +271,28 @@ function QuoteList({ admin, agentNames }: AgentsViewProps) {
   const [status, setStatus] = useState<StatusFilter>("all");
   const list = quotes.data ?? [];
   const counts = useMemo(() => countBy(list, QUOTE_STATUSES, (quote) => quote.status), [list]);
-  const visible = status === "all" ? list : list.filter((quote) => quote.status === status);
+  const [search, setSearch] = useState("");
+  const matching = searchRecords(list, search, (quote) => [quote.clientName, quote.number, ...quote.items.map((item) => item.description)]);
+  const visible = status === "all" ? matching : matching.filter((quote) => quote.status === status);
 
   return (
-    <Panel title="Presupuestos" description="Lo esencial de cada presupuesto. Alcance, conceptos, evidencias e historial en «Ver detalles»." id="agents-quotes">
-      <div className="mb-4">
-        <FilterChips<StatusFilter>
-          label="Filtrar presupuestos por estado"
+    <Panel title="Presupuestos" id="agents-quotes">
+      <ListTools label="Buscar presupuestos" search={search} setSearch={setSearch} placeholder="Cliente, número o concepto"
+        filtered={status !== "all"} visible={visible.length} total={list.length} onReset={() => setStatus("all")}>
+        <ListFilter<StatusFilter>
+          label="Estado del presupuesto"
           value={status}
           onChange={setStatus}
           options={[{ id: "all", label: "Todos", count: counts.all }, ...QUOTE_STATUSES.map((id) => ({ id, label: QUOTE_STATUS_LABELS[id], count: counts[id] }))]}
         />
-      </div>
+      </ListTools>
       <ResourceView
         resource={quotes}
         isEmpty={(all) => all.length === 0}
         empty={<EmptyState icon={FileText} title="Todavía no hay presupuestos">Los presupuestos que prepare el agente aparecerán aquí.</EmptyState>}
       >
         {() => visible.length === 0
-          ? <EmptyState icon={FileText} title="Ningún presupuesto en este estado" />
+          ? <EmptyState icon={FileText} title="Ningún presupuesto coincide con los filtros" />
           : <ul className="space-y-2.5">{visible.map((quote) => <QuoteRow key={quote.id} quote={quote} agentNames={agentNames} />)}</ul>}
       </ResourceView>
     </Panel>
@@ -307,11 +317,11 @@ function QuoteRow({ quote, agentNames }: { quote: OwnerQuote; agentNames: Record
           <p className="shrink-0 text-lg font-extrabold tabular-nums text-[var(--ink)]">{formatCents(quote.totalCents)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-[var(--muted-strong)]">
-          {quote.status !== "sent" && <Badge tone={quoteTone[quote.status]}>{QUOTE_STATUS_LABELS[quote.status]}</Badge>}
+          {quote.status !== "sent" && !(quote.status === "draft" && delivery?.state === "ready") && <Badge tone={quoteTone[quote.status]}>{QUOTE_STATUS_LABELS[quote.status]}</Badge>}
           {delivery && delivery.label !== QUOTE_STATUS_LABELS[quote.status] && (
             <Badge tone={delivery.state === "failed" ? "warning" : "neutral"}>{delivery.inFlight ? "Envío en curso" : delivery.label}</Badge>
           )}
-          {quote.approvalRequired && !pending && <Badge tone="warning">Requiere aprobación</Badge>}
+          {quote.approvalState === "required" && quote.status === "draft" && <Badge tone="warning">Requiere aprobación</Badge>}
           <span className="tabular-nums">{formatDay(madridDayKey(quote.createdAt))} · {quote.deliveryDays} {quote.deliveryDays === 1 ? "día" : "días"} · {quote.revisionsIncluded} {quote.revisionsIncluded === 1 ? "revisión" : "revisiones"}</span>
         </div>
         <div className="flex flex-wrap gap-2 pt-1">

@@ -4,6 +4,11 @@ import { ACTIVITY_ACTION_LABELS, type ActivityEntity, type ActivitySource, type 
 
 const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("es").trim();
 
+export function searchRecords<T>(rows: T[], query: string, fields: (row: T) => Array<string | null | undefined>): T[] {
+  const needle = normalize(query);
+  return needle ? rows.filter((row) => normalize(fields(row).join(" ")).includes(needle)) : rows;
+}
+
 /** Filtro por estado ("all" = todos) y busqueda en alias, servicio, canal, descripcion y notas. */
 export function filterOpportunities(list: Opportunity[], status: OpportunityStatus | "all", query: string): Opportunity[] {
   const needle = normalize(query);

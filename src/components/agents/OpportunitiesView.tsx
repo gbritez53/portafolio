@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
 import { CalendarClock, ChevronDown, Link2, Search, Target } from "lucide-react";
+import { ListFilter, ListTools } from "@/components/agents/ListTools";
 import type { AgentsViewProps } from "@/components/agents/AgentsPage";
-import { ActivityFeed, Disclosure, SearchField } from "@/components/agents/compact";
-import { Badge, Details, EmptyState, ExternalUrl, FilterChips, InlineError, opportunityTone, Panel, ResourceView, smallButtonClass, TextBlock } from "@/components/agents/ui";
+import { ActivityFeed, Disclosure } from "@/components/agents/compact";
+import { Badge, Details, EmptyState, ExternalUrl, InlineError, opportunityTone, Panel, ResourceView, smallButtonClass, TextBlock } from "@/components/agents/ui";
 import { labelClass, Select } from "@/components/finances/FinanceDialog";
 import { useAgentsResource } from "@/hooks/useAgentsAdmin";
 import { listActivity, listOpportunities, setOpportunityParent } from "@/lib/agents-admin-api";
@@ -23,16 +24,16 @@ export function OpportunitiesView({ admin, agentNames, showToast }: AgentsViewPr
   const visible = useMemo(() => filterOpportunities(list, status, search), [list, status, search]);
 
   return (
-    <Panel title="Oportunidades" description="Lo detectado por los agentes. «Convertida» solo la pone el servidor al aceptarse un presupuesto." id="agents-opportunities">
-      <div className="mb-4 space-y-2">
-        <SearchField label="Buscar oportunidades" value={search} onChange={setSearch} placeholder="Buscar cliente, servicio, canal o notas" />
-        <FilterChips<StatusFilter>
-          label="Filtrar por estado"
+    <Panel title="Oportunidades" description="Cuando el cliente acepta un presupuesto, la oportunidad pasa a «Convertida»." id="agents-opportunities">
+      <ListTools label="Buscar oportunidades" search={search} setSearch={setSearch} placeholder="Cliente, servicio, canal o notas"
+        filtered={status !== "all"} visible={visible.length} total={list.length} onReset={() => setStatus("all")}>
+        <ListFilter<StatusFilter>
+          label="Estado de la oportunidad"
           value={status}
           onChange={setStatus}
           options={[{ id: "all", label: "Todas", count: counts.all }, ...OPPORTUNITY_STATUSES.map((id) => ({ id, label: OPPORTUNITY_STATUS_LABELS[id], count: counts[id] }))]}
         />
-      </div>
+      </ListTools>
 
       <ResourceView
         resource={opportunities}

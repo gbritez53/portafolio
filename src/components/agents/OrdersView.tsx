@@ -1,13 +1,14 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, CreditCard, FlaskConical, Package, ReceiptText, TriangleAlert, Undo2 } from "lucide-react";
+import { ListFilter, ListTools } from "@/components/agents/ListTools";
 import type { AgentsViewProps } from "@/components/agents/AgentsPage";
 import { ActivityFeed, Disclosure } from "@/components/agents/compact";
-import { Badge, Details, EmptyState, ErrorState, ExternalUrl, FilterChips, InlineError, Panel, paymentTone, ProgressBar, ResourceView, smallButtonClass, smallPrimaryButtonClass, TextBlock, type Tone } from "@/components/agents/ui";
+import { Badge, Details, EmptyState, ErrorState, ExternalUrl, InlineError, Panel, paymentTone, ProgressBar, ResourceView, smallButtonClass, smallPrimaryButtonClass, TextBlock, type Tone } from "@/components/agents/ui";
 import { FinanceDialog, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from "@/components/finances/FinanceDialog";
 import { useAgentsResource, type CommandResult } from "@/hooks/useAgentsAdmin";
 import { confirmPayment, listIntegrations, listOrders, listQuotes, refundPayment, simulatePayment, type PaymentResult } from "@/lib/agents-admin-api";
 import { centsToInput, formatCents, formatDateTime, formatDay, parseEurosInput, safeExternalUrl } from "@/lib/agents-admin/format";
-import { countBy } from "@/lib/agents-admin/filters";
+import { searchRecords, countBy } from "@/lib/agents-admin/filters";
 import { refundableCents } from "@/lib/agents-admin/payments";
 import { adminPaymentLinkUrl, paidThroughStripe, reviewReasonLabel, stripeModeLabel } from "@/lib/agents-admin/stripe";
 import { PAYMENT_CONFIRMATION_LABELS, PAYMENT_ORIGIN_LABELS, paymentOrigin } from "@/lib/agents/payment-origin";
@@ -72,7 +73,9 @@ export function OrdersView({ admin, agentNames, showToast }: AgentsViewProps) {
   const quoteNumbers = useMemo(() => Object.fromEntries((quotes.data ?? []).map((quote) => [quote.id, quote.number])), [quotes.data]);
   const workCounts = useMemo(() => countBy(list, WORK_STATUSES, (order) => order.workStatus), [list]);
   const paymentCounts = useMemo(() => countBy(list, PAYMENT_STATUSES, (order) => order.paymentStatus), [list]);
-  const visible = list.filter((order) => (work === "all" || order.workStatus === work) && (payment === "all" || order.paymentStatus === payment));
+  const [search, setSearch] = useState("");
+  const matching = searchRecords(list, search, (order) => [order.clientName, order.code, order.service, quoteNumbers[order.quoteId]]);
+  const visible = matching.filter((order) => (work === "all" || order.workStatus === work) && (payment === "all" || order.paymentStatus === payment));
 
   const submit = async (run: () => Promise<PaymentResult>, success: string): Promise<string> => {
     const result: CommandResult<PaymentResult> = await admin.run(run);
@@ -91,21 +94,23 @@ export function OrdersView({ admin, agentNames, showToast }: AgentsViewProps) {
   };
 
   return (
-    <Panel title="Pedidos" description="Entregas y cobros. El estado del cobro lo calcula el servidor con los pagos confirmados." id="agents-orders">
-      <div className="mb-4 space-y-2">
-        <FilterChips<OrderWorkStatus | "all">
-          label="Filtrar por estado del trabajo"
+    <Panel title="Pedidos" description="Abre un pedido para ver sus archivos, enlaces de pago e historial." id="agents-orders">
+      <ListTools label="Buscar pedidos" search={search} setSearch={setSearch} placeholder="Cliente, servicio o referencia"
+        filtered={work !== "all" || payment !== "all"} visible={visible.length} total={list.length}
+        onReset={() => { setWork("all"); setPayment("all"); }}>
+        <ListFilter<OrderWorkStatus | "all">
+          label="Estado del trabajo"
           value={work}
           onChange={setWork}
           options={[{ id: "all", label: "Todos", count: workCounts.all }, ...WORK_STATUSES.map((id) => ({ id, label: ORDER_WORK_STATUS_LABELS[id], count: workCounts[id] }))]}
         />
-        <FilterChips<OrderPaymentStatus | "all">
-          label="Filtrar por estado del cobro"
+        <ListFilter<OrderPaymentStatus | "all">
+          label="Estado del cobro"
           value={payment}
           onChange={setPayment}
-          options={[{ id: "all", label: "Cualquier cobro", count: paymentCounts.all }, ...PAYMENT_STATUSES.map((id) => ({ id, label: ORDER_PAYMENT_STATUS_LABELS[id], count: paymentCounts[id] }))]}
+          options={[{ id: "all", label: "Todos", count: paymentCounts.all }, ...PAYMENT_STATUSES.map((id) => ({ id, label: ORDER_PAYMENT_STATUS_LABELS[id], count: paymentCounts[id] }))]}
         />
-      </div>
+      </ListTools>
       {notice && <div className="mb-3"><ErrorState message={notice} /></div>}
 
       <ResourceView
@@ -158,16 +163,17 @@ export function OrdersView({ admin, agentNames, showToast }: AgentsViewProps) {
 }
 
 /** Next step of an order, derived only from the statuses the server stores. Nothing here changes the order. */
-export function orderNextStep(order: Pick<OwnerOrder, "workStatus" | "paymentStatus" | "amountCents" | "checkouts">): { label: string; tone: Tone } {
-  if (order.workStatus === "cancelled") return { label: "Pedido cancelado", tone: "neutral" };
+export function orderNextStep(order: Pick<OwnerOrder, "workStatus" | "paymentStatus" | "amountCents" | "checkouts"> & { sandbox?: boolean }): { label: string; tone: Tone } {
   if (order.checkouts.some((checkout) => checkout.state === "needs_review")) return { label: "Revisar el cobro en Stripe", tone: "danger" };
+  if (order.workStatus === "cancelled") return { label: "Pedido cancelado", tone: "neutral" };
   if (order.paymentStatus === "refunded") return { label: "Cobro devuelto", tone: "neutral" };
   if (order.paymentStatus === "unpaid" && order.amountCents > 0) {
+    if (order.checkouts.some((checkout) => checkout.state === "processing")) return { label: "Stripe está procesando el pago", tone: "info" };
     return hasActiveLink(order) ? { label: "Esperando el pago del enlace", tone: "info" } : { label: "Pendiente de cobro", tone: "warning" };
   }
   if (order.workStatus === "pending") return { label: "Empezar el trabajo", tone: "info" };
   if (order.workStatus === "in_progress") return { label: "Terminar el trabajo", tone: "info" };
-  if (order.workStatus === "ready") return { label: "Entregar al cliente", tone: "warning" };
+  if (order.workStatus === "ready") return { label: order.sandbox ? "Registrar entrega de prueba" : "Entregar al cliente", tone: "warning" };
   return { label: "Completado", tone: "success" };
 }
 
@@ -191,6 +197,10 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
   const charge = confirmedCharge(order);
   const next = orderNextStep(order);
   const needsReview = order.checkouts.some((checkout) => checkout.state === "needs_review");
+  const finished = order.workStatus === "delivered" || closed;
+  const processing = order.checkouts.some((checkout) => checkout.state === "processing");
+  const awaitingPayment = order.paymentStatus === "unpaid" && order.amountCents > 0;
+  const showNext = needsReview || (!finished && order.paymentStatus !== "refunded" && (!awaitingPayment || processing || hasActiveLink(order)));
   const latestLink = order.checkouts.at(-1) ?? null;
 
   return (
@@ -205,16 +215,23 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
             <span className="min-w-0 truncate text-sm text-[var(--muted-strong)]">{order.service}</span>
             <span className="flex flex-wrap items-center gap-1.5">
               {order.sandbox && <Badge tone="simulated"><FlaskConical aria-hidden="true" className="size-3.5" /> Prueba</Badge>}
+              <Badge tone={order.workStatus === "delivered" ? "success" : "neutral"}>{ORDER_WORK_STATUS_LABELS[order.workStatus]}</Badge>
               <Badge tone={paymentTone[order.paymentStatus]}>{ORDER_PAYMENT_STATUS_LABELS[order.paymentStatus]}</Badge>
             </span>
           </span>
-          <span className="flex items-center gap-2.5">
-            <span className="flex-1"><ProgressBar percent={order.progressPercent} label={`Progreso del pedido ${order.code}`} /></span>
-            <span className="shrink-0 text-xs font-bold tabular-nums text-[var(--muted-strong)]">{order.progressPercent} % · Entrega {formatDay(order.dueOn)}</span>
-          </span>
-          <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-[var(--muted-strong)]">
-            Siguiente: <Badge tone={next.tone}>{next.label}</Badge>
-          </span>
+          {!finished && (
+            <span className="flex flex-wrap items-center gap-2.5">
+              <span className="min-w-16 flex-1"><ProgressBar percent={order.progressPercent} label={`Progreso del pedido ${order.code}`} /></span>
+              <span className="text-xs font-bold tabular-nums text-[var(--muted-strong)]">{order.progressPercent} % · Entrega prevista {formatDay(order.dueOn)}</span>
+            </span>
+          )}
+          {order.deliveredAt && <span className="block text-xs font-bold text-[var(--muted-strong)]">Entregado el {formatDateTime(order.deliveredAt)}</span>}
+          {showNext && (
+            <span className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-[var(--muted-strong)]">
+              {needsReview ? "Requiere atención" : awaitingPayment ? "Cobro" : "Siguiente paso"}
+              <Badge tone={next.tone}>{next.label}</Badge>
+            </span>
+          )}
         </span>
         <ChevronDown aria-hidden="true" className={`mt-1 size-4 shrink-0 text-[var(--muted-strong)] transition ${open ? "rotate-180" : ""}`} />
         <span className="sr-only">{open ? "Ocultar detalle" : "Ver detalle"}</span>
@@ -241,7 +258,7 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
             <Disclosure
               summary="Enlaces de pago de Stripe"
               meta={latestLink ? PAYMENT_LINK_STATE_LABELS[latestLink.state] : undefined}
-              defaultOpen={hasActiveLink(order) || needsReview}
+              defaultOpen={hasActiveLink(order) || needsReview || processing}
             >
               <CheckoutList order={order} onToast={onToast} showHeading={false} />
             </Disclosure>

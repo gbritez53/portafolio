@@ -2,9 +2,9 @@ import { useId, useMemo, useState } from "react";
 import { FilterX, Info, Wallet } from "lucide-react";
 import type { AgentsViewProps } from "@/components/agents/AgentsPage";
 import { Disclosure } from "@/components/agents/compact";
-import { Badge, EmptyState, FilterChips, Panel, ResourceView, SimulatedBlock, smallButtonClass, Stat, type Tone } from "@/components/agents/ui";
+import { Badge, EmptyState, Panel, ResourceView, SimulatedBlock, smallButtonClass, Stat, type Tone } from "@/components/agents/ui";
 import { PaymentOriginBadge } from "@/components/agents/payments-ui";
-import { labelClass, Select } from "@/components/finances/FinanceDialog";
+import { ListFilter } from "@/components/agents/ListTools";
 import { useAgentsResource } from "@/hooks/useAgentsAdmin";
 import { getSales, listOrders } from "@/lib/agents-admin-api";
 import { formatCents, formatDateTime } from "@/lib/agents-admin/format";
@@ -33,19 +33,19 @@ const billingTone: Record<BillingStatus, Tone> = { not_collected: "danger", read
 const PERIODS: SalesPeriod[] = ["all", "this_month", "last_month", "this_year"];
 const BILLING_STATUSES: BillingStatus[] = ["not_collected", "ready_for_draft", "draft_prepared"];
 
-export function SalesView({ admin, agentNames }: AgentsViewProps) {
+export function SalesView({ admin, agentNames, environment }: AgentsViewProps) {
   const sales = useAgentsResource(admin.enabled, getSales, `sales:${admin.revision}`, admin.handleError);
   // Unpaid orders give «Pendientes de cobro»: same orders endpoint as Pedidos, nothing new on the server.
   const orders = useAgentsResource(admin.enabled, (signal) => listOrders({}, signal), `sales-orders:${admin.revision}`, admin.handleError);
 
   return (
     <ResourceView resource={sales} isEmpty={() => false} empty={null}>
-      {(report) => <SalesReportView report={report} orders={orders.data ?? []} agentNames={agentNames} />}
+      {(report) => <SalesReportView testFirst={environment !== "production"} report={report} orders={orders.data ?? []} agentNames={agentNames} />}
     </ResourceView>
   );
 }
 
-function SalesReportView({ report, orders, agentNames }: { report: SalesReport; orders: PendingOrder[]; agentNames: Record<string, string> }) {
+function SalesReportView({ report, orders, agentNames, testFirst }: { testFirst: boolean; report: SalesReport; orders: PendingOrder[]; agentNames: Record<string, string> }) {
   const [filters, setFilters] = useState<SalesFilters>(EMPTY_SALES_FILTERS);
   const rows = useMemo(() => buildSalesRows(report, orders), [report, orders]);
   const visible = useMemo(() => filterSalesRows(rows, filters), [rows, filters]);
@@ -57,50 +57,62 @@ function SalesReportView({ report, orders, agentNames }: { report: SalesReport; 
   const realGroups = REAL_GROUPS.filter((group) => byGroup(group).length > 0);
   const testGroups = TEST_GROUPS.filter((group) => byGroup(group).length > 0);
 
+  const realPanel = (
+    <Panel title="Ventas reales" description="Cobros confirmados, descontando devoluciones." id="agents-sales-real">
+      <dl className="grid grid-cols-2 gap-2.5 md:grid-cols-3">
+        <Stat label="Cobros reales" value={formatCents(report.real.totals.collectedCents)} hint={`${allTotals.real.count + allTotals.refunds.count} ventas`} />
+        <Stat label="Pendiente de cobro" value={formatCents(allTotals.pending.amountCents)} hint={`${allTotals.pending.count} pedidos reales`} />
+        <Stat label="Margen estimado" value={formatCents(report.real.totals.marginCents)} />
+      </dl>
+      <Disclosure summary="Comisiones y beneficio" className="mt-3">
+        <TotalsGrid totals={report.real.totals} />
+        {report.real.totals.taxBaseCents === null && (
+          <p className="flex items-start gap-2 text-xs text-[var(--muted-strong)]">
+            <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" /> Configura el tipo de IVA del agente para ver la base imponible y el IVA.
+          </p>
+        )}
+      </Disclosure>
+      <div className="mt-4 space-y-4">
+        {rows.every((row) => !REAL_GROUPS.includes(row.group))
+          ? <EmptyState icon={Wallet} title="Todavía no hay ventas reales">Aparecerán cuando confirmes el cobro real de un pedido.</EmptyState>
+          : realGroups.length === 0
+            ? <p className="text-sm text-[var(--muted-strong)]">Ninguna operación real coincide con los filtros.</p>
+            : realGroups.map((group) => <GroupTable key={group} group={group} rows={byGroup(group)} agentNames={agentNames} />)}
+      </div>
+    </Panel>
+  );
+  const testPanel = (
+    <SimulatedBlock label={report.simulated.label}>
+      <dl className="grid grid-cols-2 gap-2.5">
+        <Stat label="Cobrado en pruebas" value={formatCents(report.simulated.totals.collectedCents)} />
+        <Stat label="Pendiente en pruebas" value={formatCents(allTotals.pending_test.amountCents)} />
+      </dl>
+      <Disclosure summary="Ver desglose de prueba" className="mt-3">
+        <TotalsGrid totals={report.simulated.totals} />
+      </Disclosure>
+      <div className="mt-4 space-y-4">
+        {rows.every((row) => !TEST_GROUPS.includes(row.group))
+          ? <p className="text-sm text-[var(--muted-strong)]">No hay ventas simuladas.</p>
+          : testGroups.length === 0
+            ? <p className="text-sm text-[var(--muted-strong)]">Ninguna operación de prueba coincide con los filtros.</p>
+            : testGroups.map((group) => <GroupTable key={group} group={group} rows={byGroup(group)} agentNames={agentNames} />)}
+      </div>
+    </SimulatedBlock>
+  );
+
   return (
     <div className="space-y-4">
-      <Panel title="Ventas" description="Cobros reales confirmados, descontando devoluciones. Las pruebas van siempre aparte." id="agents-sales-real">
-        <dl className="grid grid-cols-2 gap-2.5 md:grid-cols-3">
-          <Stat label="Cobros reales" value={formatCents(report.real.totals.collectedCents)} hint={`${allTotals.real.count + allTotals.refunds.count} ventas`} />
-          <Stat label="Pendiente de cobro" value={formatCents(allTotals.pending.amountCents)} hint={`${allTotals.pending.count} pedidos reales`} />
-          <Stat label="Margen estimado" value={formatCents(report.real.totals.marginCents)} />
-        </dl>
-        <Disclosure summary="Comisiones y beneficio" className="mt-3">
-          <TotalsGrid totals={report.real.totals} />
-          {report.real.totals.taxBaseCents === null && (
-            <p className="flex items-start gap-2 text-xs text-[var(--muted-strong)]">
-              <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" /> La base imponible y el IVA no se muestran porque no están determinados. Configura el tipo de IVA del agente para calcularlos; no se inventan importes fiscales.
-            </p>
-          )}
-        </Disclosure>
-
+      <Panel title="Ventas">
         <SalesFiltersBar rows={rows} filters={filters} counts={groupCounts} agentNames={agentNames} onChange={set} />
         {filtered && (
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[var(--muted-strong)]">
-            <span>{visible.length} de {rows.length} operaciones</span>
+            <span role="status">{visible.length} de {rows.length} operaciones. Los totales generales se mantienen.</span>
             <button type="button" onClick={() => setFilters(EMPTY_SALES_FILTERS)} className={smallButtonClass}><FilterX aria-hidden="true" className="size-4" /> Quitar filtros</button>
           </div>
         )}
-
-        <div className="mt-4 space-y-4">
-          {rows.every((row) => !REAL_GROUPS.includes(row.group))
-            ? <EmptyState icon={Wallet} title="Todavía no hay ventas reales">Aparecerán cuando confirmes el cobro real de un pedido.</EmptyState>
-            : realGroups.length === 0
-              ? <p className="text-sm text-[var(--muted-strong)]">Ninguna operación real coincide con los filtros.</p>
-              : realGroups.map((group) => <GroupTable key={group} group={group} rows={byGroup(group)} agentNames={agentNames} />)}
-        </div>
       </Panel>
-
-      <SimulatedBlock label={report.simulated.label}>
-        <TotalsGrid totals={report.simulated.totals} />
-        <div className="mt-4 space-y-4">
-          {rows.every((row) => !TEST_GROUPS.includes(row.group))
-            ? <p className="text-sm text-[var(--muted-strong)]">No hay ventas simuladas.</p>
-            : testGroups.length === 0
-              ? <p className="text-sm text-[var(--muted-strong)]">Ninguna operación de prueba coincide con los filtros.</p>
-              : testGroups.map((group) => <GroupTable key={group} group={group} rows={byGroup(group)} agentNames={agentNames} />)}
-        </div>
-      </SimulatedBlock>
+      {testFirst ? testPanel : realPanel}
+      {testFirst ? realPanel : testPanel}
 
       {report.note && <p className="flex items-start gap-2 px-1 text-xs text-[var(--muted-strong)]"><Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" /> {report.note}</p>}
     </div>
@@ -114,44 +126,33 @@ function SalesFiltersBar({ rows, filters, counts, agentNames, onChange }: {
   agentNames: Record<string, string>;
   onChange: <K extends keyof SalesFilters>(key: K, value: SalesFilters[K]) => void;
 }) {
-  const id = useId();
   const clients = salesClientOptions(rows);
   const agents = salesAgentOptions(rows, agentNames);
+  const extraFilters = [filters.client, filters.agentId, filters.status !== "all"].filter(Boolean).length;
   return (
-    <div className="mt-4 space-y-2">
-      <FilterChips<SalesPeriod> label="Periodo" value={filters.period} onChange={(value) => onChange("period", value)} options={PERIODS.map((period) => ({ id: period, label: SALES_PERIOD_LABELS[period] }))} />
-      <FilterChips<SalesGroup | "all">
-        label="Tipo de operación"
-        value={filters.group}
-        onChange={(value) => onChange("group", value)}
-        options={[
-          { id: "all", label: "Todas", count: counts.all },
-          ...SALES_GROUPS.filter((group) => counts[group] > 0 || filters.group === group).map((group) => ({ id: group, label: SALES_GROUP_LABELS[group], count: counts[group] })),
-        ]}
-      />
-      <div className="grid gap-2 sm:grid-cols-3">
-        <div>
-          <label htmlFor={`${id}-client`} className={labelClass}>Cliente</label>
-          <Select id={`${id}-client`} value={filters.client} onChange={(event) => onChange("client", event.target.value)}>
-            <option value="">Todos</option>
-            {clients.map((client) => <option key={client} value={client}>{client}</option>)}
-          </Select>
-        </div>
-        <div>
-          <label htmlFor={`${id}-agent`} className={labelClass}>Agente</label>
-          <Select id={`${id}-agent`} value={filters.agentId} onChange={(event) => onChange("agentId", event.target.value)}>
-            <option value="">Todos</option>
-            {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.label}</option>)}
-          </Select>
-        </div>
-        <div>
-          <label htmlFor={`${id}-status`} className={labelClass}>Estado</label>
-          <Select id={`${id}-status`} value={filters.status} onChange={(event) => onChange("status", event.target.value as BillingStatus | "all")}>
-            <option value="all">Todos</option>
-            {BILLING_STATUSES.map((status) => <option key={status} value={status}>{BILLING_STATUS_LABELS[status]}</option>)}
-          </Select>
-        </div>
+    <div className="space-y-2">
+      <div className="grid gap-2 sm:grid-cols-2">
+        <ListFilter<SalesPeriod> label="Periodo" value={filters.period} onChange={(value) => onChange("period", value)} options={PERIODS.map((period) => ({ id: period, label: SALES_PERIOD_LABELS[period] }))} />
+        <ListFilter<SalesGroup | "all">
+          label="Tipo de operación"
+          value={filters.group}
+          onChange={(value) => onChange("group", value)}
+          options={[
+            { id: "all", label: "Todas", count: counts.all },
+            ...SALES_GROUPS.filter((group) => counts[group] > 0 || filters.group === group).map((group) => ({ id: group, label: SALES_GROUP_LABELS[group], count: counts[group] })),
+          ]}
+        />
       </div>
+      <Disclosure summary="Más filtros" meta={extraFilters ? `${extraFilters} activos` : "Cliente, agente y factura"}>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <ListFilter label="Cliente" value={filters.client} onChange={(value) => onChange("client", value)}
+            options={[{ id: "", label: "Todos" }, ...clients.map((client) => ({ id: client, label: client }))]} />
+          <ListFilter label="Agente" value={filters.agentId} onChange={(value) => onChange("agentId", value)}
+            options={[{ id: "", label: "Todos" }, ...agents]} />
+          <ListFilter<BillingStatus | "all"> label="Estado de facturación" value={filters.status} onChange={(value) => onChange("status", value)}
+            options={[{ id: "all", label: "Todos" }, ...BILLING_STATUSES.map((status) => ({ id: status, label: BILLING_STATUS_LABELS[status] }))]} />
+        </div>
+      </Disclosure>
     </div>
   );
 }
