@@ -10,7 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { getTurso } from "@/lib/turso";
 import { formatEuros } from "@/lib/agents/format";
-import { checkLinkEligibility } from "@/lib/agents/checkout";
+import { checkLinkEligibility, checkLinkMode } from "@/lib/agents/checkout";
 import { activityStatement } from "@/lib/server/agents/activity";
 import { nowIso } from "@/lib/server/agents/api";
 import { currentCheckout, loadCheckouts, loadOrders, loadQuotes } from "@/lib/server/agents/queries";
@@ -43,6 +43,7 @@ export const REVIEW_REASONS: Record<string, string> = {
   duplicate_payment: "Cobro duplicado: el pedido ya estaba cobrado. Devuélvelo desde Stripe.",
   create_mismatch: "Stripe ha creado una sesión que no coincide con el pedido.",
   concurrent_session: "Stripe ha completado una sesión anterior mientras había otra activa.",
+  order_mode_mismatch: "El modo del cobro (prueba o real) no coincide con el pedido: no se ha registrado.",
 };
 
 interface Stripe {
@@ -167,6 +168,8 @@ async function confirm(record: CheckoutRecord, snapshot: CheckoutSnapshot): Prom
   if (snapshot.amountTotal !== record.amountCents || order.amountCents !== record.amountCents) return markReview(record, "amount_mismatch");
   if (snapshot.currency !== "eur") return markReview(record, "currency_mismatch");
   if (!snapshot.paymentIntentId) return markReview(record, "missing_payment_intent");
+  // D9: a test payment never reaches a real order, nor real money a test order (only links from before the rule).
+  if (record.livemode === order.sandbox) return markReview(record, "order_mode_mismatch");
   if (record.status === "needs_review") return record;
 
   const provider = record.livemode ? "stripe" : "simulated";
@@ -339,6 +342,8 @@ export async function generatePaymentLink(agentId: string, orderId: string): Pro
   if (!quote) return failure(409, "quote_not_accepted", "El presupuesto de este pedido no está aceptado.");
   const rule = checkLinkEligibility(order, quote);
   if (!rule.ok) return failure(409, rule.code, rule.error);
+  const mode = checkLinkMode(order, stripe.config.mode);
+  if (!mode.ok) return failure(409, mode.code, mode.error);
 
   let active = await activeCheckout(order.id);
   if (active && isForeignMode(active, stripe.config)) {

@@ -14,6 +14,7 @@ const REVIEW_REASON_LABELS: Record<string, string> = {
   duplicate_payment: "Cobro duplicado: el pedido ya estaba cobrado. Devuélvelo desde Stripe.",
   create_mismatch: "Stripe ha creado una sesión que no coincide con el pedido.",
   concurrent_session: "Stripe ha completado una sesión anterior mientras había otra activa.",
+  order_mode_mismatch: "El modo del cobro (prueba o real) no coincide con el pedido: no se ha registrado.",
 };
 
 export const reviewReasonLabel = (reason: string) => (reason ? REVIEW_REASON_LABELS[reason] ?? "Revisa este cobro en Stripe." : "");

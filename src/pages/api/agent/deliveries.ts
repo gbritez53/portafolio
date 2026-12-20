@@ -8,10 +8,14 @@ import { loadOrders } from "@/lib/server/agents/queries";
 
 export const prerender = false;
 
-/** El cobro se comprueba otra vez en SQL: si se devuelve a la vez, la entrega no se registra. */
+/**
+ * El cobro se comprueba otra vez en SQL: si se devuelve a la vez, la entrega no se registra. En un pedido real solo
+ * cuentan los cobros reales (D9); un trigger lo impone ademas en la base de datos.
+ */
+const COUNTED = "(agent_orders.sandbox = 1 OR simulated = 0)";
 const PAID_GUARD = `AND (SELECT COALESCE(SUM(CASE WHEN kind = 'refund' THEN -amount_cents ELSE amount_cents END), 0)
-      FROM agent_payments WHERE order_id = agent_orders.id AND status = 'confirmed') >= agent_orders.amount_cents
-    AND (agent_orders.amount_cents = 0 OR EXISTS (SELECT 1 FROM agent_payments WHERE order_id = agent_orders.id AND status = 'confirmed' AND kind = 'payment'))`;
+      FROM agent_payments WHERE order_id = agent_orders.id AND status = 'confirmed' AND ${COUNTED}) >= agent_orders.amount_cents
+    AND (agent_orders.amount_cents = 0 OR EXISTS (SELECT 1 FROM agent_payments WHERE order_id = agent_orders.id AND status = 'confirmed' AND kind = 'payment' AND ${COUNTED}))`;
 
 /** Registra la entrega de un pedido. Bloqueada hasta que el servidor verifica el cobro. */
 export const POST: APIRoute = async ({ locals, request }) => {

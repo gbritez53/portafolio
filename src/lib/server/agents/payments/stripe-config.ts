@@ -1,6 +1,7 @@
 // Stripe configuration, read from the server environment on every call. Secrets never leave this module in
 // messages: errors name the variable, never its value.
 import { createHash } from "node:crypto";
+import { currentEnvironment } from "@/lib/server/environment";
 
 export type StripeMode = "test" | "live";
 
@@ -32,7 +33,7 @@ const MESSAGES: Record<StripeConfigErrorCode, string> = {
   invalid_mode: "STRIPE_MODE debe ser test o live.",
   invalid_secret_key: "STRIPE_SECRET_KEY no es una clave secreta de Stripe (sk_ o rk_).",
   key_mode_mismatch: "La clave de STRIPE_SECRET_KEY no corresponde al modo seleccionado en STRIPE_MODE.",
-  live_requires_production: "El modo live solo se puede usar en el servidor de producción.",
+  live_requires_production: "Las claves live solo se pueden usar en el entorno Production de Vercel (VERCEL_ENV=production).",
   missing_webhook_secret: "Falta STRIPE_WEBHOOK_SECRET.",
   invalid_webhook_secret: "STRIPE_WEBHOOK_SECRET no es un secreto de webhook de Stripe (whsec_).",
   missing_site_url: "Falta PUBLIC_SITE_URL para las páginas de éxito y cancelación.",
@@ -46,8 +47,8 @@ const fail = (mode: StripeMode, code: StripeConfigErrorCode): StripeConfig => ({
 /** Short, non-reversible id of the key: detects a key change (e.g. to invalidate a past verification). */
 export const keyFingerprint = (secretKey: string) => createHash("sha256").update(secretKey).digest("hex").slice(0, 16);
 
-/** Pure evaluation: `isProduction` comes from the runtime, never from the client. */
-export function evaluateStripeConfig(env: StripeEnv, isProduction: boolean): StripeConfig {
+/** Pure evaluation: `liveAllowed` comes from the runtime (VERCEL_ENV, see environment.ts), never from the client. */
+export function evaluateStripeConfig(env: StripeEnv, liveAllowed: boolean): StripeConfig {
   const rawMode = env.mode?.trim() || "test";
   const mode: StripeMode = rawMode === "live" ? "live" : "test";
   const secretKey = env.secretKey?.trim() ?? "";
@@ -57,7 +58,7 @@ export function evaluateStripeConfig(env: StripeEnv, isProduction: boolean): Str
   const match = KEY_PATTERN.exec(secretKey);
   if (!match) return fail(mode, "invalid_secret_key");
   if (match[2] !== mode) return fail(mode, "key_mode_mismatch");
-  if (mode === "live" && !isProduction) return fail(mode, "live_requires_production");
+  if (mode === "live" && !liveAllowed) return fail(mode, "live_requires_production");
 
   const webhookSecret = env.webhookSecret?.trim() ?? "";
   if (!webhookSecret) return fail(mode, "missing_webhook_secret");
@@ -85,6 +86,6 @@ export function readStripeConfig(): StripeConfig {
       mode: import.meta.env.STRIPE_MODE,
       siteUrl: import.meta.env.PUBLIC_SITE_URL,
     },
-    Boolean(import.meta.env.PROD),
+    currentEnvironment().liveAllowed,
   );
 }

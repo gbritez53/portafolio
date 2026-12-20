@@ -67,6 +67,17 @@ export interface EligibilityQuote {
   totalCents: number;
 }
 
+/** The link's Stripe mode must match the order: test links only for test orders, live links only for real ones (D9). */
+export function checkLinkMode(order: { sandbox: boolean }, mode: "test" | "live"): RuleResult {
+  if (!order.sandbox && mode === "test") {
+    return { ok: false, code: "test_link_real_order", error: "Este pedido es real: los enlaces de prueba de Stripe solo sirven para pedidos de prueba." };
+  }
+  if (order.sandbox && mode === "live") {
+    return { ok: false, code: "live_link_test_order", error: "Este pedido es de prueba: no se puede cobrar con Stripe en modo real." };
+  }
+  return { ok: true };
+}
+
 /** Server-side gate before any Checkout Session is created. The amount always comes from the stored order. */
 export function checkLinkEligibility(order: EligibilityOrder, quote: EligibilityQuote): RuleResult {
   if (order.workStatus === "cancelled") return { ok: false, code: "order_cancelled", error: "Este pedido está cancelado: no se puede cobrar." };

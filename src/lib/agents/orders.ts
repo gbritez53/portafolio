@@ -14,15 +14,24 @@ const net = (payments: PaymentLike[]) =>
     .filter((payment) => payment.status === "confirmed")
     .reduce((sum, payment) => sum + (payment.kind === "refund" ? -payment.amountCents : payment.amountCents), 0);
 
-/** paid si los cobros confirmados (menos devoluciones) cubren el importe. simulated: solo lo cubre un cobro simulado. */
-export function orderPaymentStatus(amountCents: number, payments: PaymentLike[]): { status: OrderPaymentStatus; simulated: boolean } {
-  const confirmed = payments.filter((payment) => payment.status === "confirmed");
+/**
+ * paid si los cobros confirmados (menos devoluciones) cubren el importe. simulated: solo lo cubre un cobro simulado.
+ * En un pedido real (sandbox = false) los cobros simulados no cuentan nunca: no pueden desbloquear su entrega.
+ */
+export function orderPaymentStatus(amountCents: number, payments: PaymentLike[], sandbox: boolean): { status: OrderPaymentStatus; simulated: boolean } {
+  const confirmed = payments.filter((payment) => payment.status === "confirmed" && (sandbox || !payment.simulated));
   const total = net(confirmed);
   if (total >= amountCents && (amountCents === 0 || confirmed.some((payment) => payment.kind === "payment"))) {
     return { status: "paid", simulated: net(confirmed.filter((payment) => !payment.simulated)) < amountCents };
   }
   if (confirmed.some((payment) => payment.kind === "refund")) return { status: "refunded", simulated: false };
   return { status: "unpaid", simulated: false };
+}
+
+/** Un pago simulado solo se admite en un pedido de prueba. */
+export function checkSimulatedPayment(order: { sandbox: boolean }): RuleResult {
+  if (!order.sandbox) return { ok: false, code: "real_order", error: "Este pedido es real: no admite pagos simulados, solo los pedidos de prueba." };
+  return { ok: true };
 }
 
 export function checkOrderCreation(quoteStatus: QuoteStatus, orderExists: boolean): RuleResult {

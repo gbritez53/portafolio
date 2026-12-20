@@ -56,7 +56,7 @@ export async function loadSalesReport(ownerUserId: string): Promise<SalesReport>
     const commissionsCents = own.reduce((sum, payment) => sum + payment.commissionCents, 0);
     const expensesCents = expenses.filter((expense) => expense.orderId === order.id && !expense.simulated).reduce((sum, expense) => sum + expense.amountCents, 0);
     const draftId = drafts.get(order.id) ?? null;
-    const paid = orderPaymentStatus(order.amountCents, confirmed).status === "paid";
+    const paid = orderPaymentStatus(order.amountCents, confirmed, order.sandbox).status === "paid";
     const charge = own.find((payment) => payment.kind === "payment");
     // D8: the Stripe fee lowers the margin of Stripe sales only; manual sales keep their own commission as before.
     const stripeFeeCents = charge && viaStripe(charge) ? feeByPayment.get(charge.id) ?? null : null;

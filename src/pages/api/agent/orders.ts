@@ -1,4 +1,5 @@
 import type { APIRoute } from "astro";
+import { currentEnvironment } from "@/lib/server/environment";
 import { fail, ok, readBody } from "@/lib/server/http";
 import { getTurso } from "@/lib/turso";
 import { formatEuros } from "@/lib/agents/format";
@@ -57,11 +58,11 @@ export const POST: APIRoute = async ({ locals, request }) => {
     const results = await database.batch([
       {
         sql: `INSERT INTO agent_orders (id, agent_id, quote_id, opportunity_id, code, client_name, service, amount_cents, due_on,
-            revisions_included, created_at, updated_at)
-          SELECT ?, agent_id, id, opportunity_id, ?, client_name, ?, total_cents, ?, revisions_included, ?, ?
+            revisions_included, created_at, updated_at, sandbox)
+          SELECT ?, agent_id, id, opportunity_id, ?, client_name, ?, total_cents, ?, revisions_included, ?, ?, ?
           FROM agent_quotes WHERE id = ? AND agent_id = ? AND status = 'accepted'
           ON CONFLICT DO NOTHING`,
-        args: [id, code, service, dueDate(now, quote.deliveryDays), now, now, quote.id, agentId],
+        args: [id, code, service, dueDate(now, quote.deliveryDays), now, now, currentEnvironment().sandboxOrders ? 1 : 0, quote.id, agentId],
       },
       activity.statement,
     ], "write");

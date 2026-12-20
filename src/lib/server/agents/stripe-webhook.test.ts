@@ -14,7 +14,7 @@ const STRIPE_ENV = { STRIPE_SECRET_KEY: "sk_test_fakeKey123", STRIPE_WEBHOOK_SEC
 for (const [key, value] of Object.entries(STRIPE_ENV)) vi.stubEnv(key, value);
 vi.mock("astro:middleware", () => ({ defineMiddleware: (handler: unknown) => handler }));
 
-const { getTurso } = await import("@/lib/turso");
+const { getTurso, AGENT_ORDER_TRIGGERS } = await import("@/lib/turso");
 const { setStripeGatewayFactory, StripeGatewayError } = await import("@/lib/server/agents/payments/stripe-gateway");
 const webhook = await import("@/pages/api/webhooks/stripe");
 const dot = {
@@ -91,6 +91,7 @@ afterEach(() => {
   fake = undefined as unknown as FakeStripe;
   for (const [key, value] of Object.entries(STRIPE_ENV)) vi.stubEnv(key, value);
   vi.stubEnv("PROD", false);
+  vi.stubEnv("VERCEL_ENV", "");
 });
 
 describe("middleware exemption", () => {
@@ -265,23 +266,31 @@ describe("switching from test to live (verifier B2)", () => {
   const goLive = () => {
     for (const [key, value] of Object.entries(LIVE)) vi.stubEnv(key, value);
     vi.stubEnv("PROD", true);
+    vi.stubEnv("VERCEL_ENV", "production");
   };
   const statusOf = async (orderId: string) => (await rows("SELECT livemode, status FROM agent_checkout_sessions WHERE order_id = ? ORDER BY created_at, rowid", [orderId])).map((row) => `${row.livemode}:${row.status}`);
 
-  it("never hands out an open test link in live mode: it is closed here and a live link is created", async () => {
+  it("never hands out the open test link of a test order in live mode, nor creates a live one for it (D9)", async () => {
     const { orderId } = await orderWithLink(4000);
+    goLive();
+    const generated = await asDot(dot.links.POST, "POST", { orderId, action: "generate" });
+    expect(generated).toMatchObject({ status: 409, body: { code: "live_link_test_order" } });
+    expect(generated.body).not.toHaveProperty("checkout");
+    expect(fakes.live?.created ?? 0).toBe(0);
+  });
+
+  it("closes the test link of a real order (from before D9) in live mode and creates a live link", async () => {
+    // A real order that got a test link before the rule existed: built behind the triggers' back.
+    const { orderId } = await orderWithLink(4000);
+    const database = await getTurso();
+    await database.execute("DROP TRIGGER agent_orders_sandbox_immutable");
+    await database.execute({ sql: "UPDATE agent_orders SET sandbox = 0 WHERE id = ?", args: [orderId] });
+    for (const statement of AGENT_ORDER_TRIGGERS) await database.execute(statement);
     goLive();
     const generated = await asDot(dot.links.POST, "POST", { orderId, action: "generate" });
     expect(generated.status).toBe(201);
     expect(generated.body.checkout).toMatchObject({ livemode: true, url: expect.stringContaining("cs_live_") });
     expect(await statusOf(orderId)).toEqual(["0:canceled", "1:open"]);
-  });
-
-  it("renews an expired test link in live mode", async () => {
-    const { orderId } = await orderWithLink(4000);
-    goLive();
-    await (await getTurso()).execute({ sql: "UPDATE agent_checkout_sessions SET expires_at = '2026-01-01T00:00:00.000Z' WHERE order_id = ?", args: [orderId] });
-    expect((await asDot(dot.links.POST, "POST", { orderId, action: "generate" })).status).toBe(201);
   });
 
   it("lets Gabriel record a manual payment and Vera refresh while a test link is still open in live mode", async () => {

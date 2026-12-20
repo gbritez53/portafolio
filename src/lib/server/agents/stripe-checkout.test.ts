@@ -88,6 +88,7 @@ afterEach(() => {
   fake = undefined as unknown as FakeStripe;
   for (const [key, value] of Object.entries(STRIPE_ENV)) vi.stubEnv(key, value);
   vi.stubEnv("PROD", false);
+  vi.stubEnv("VERCEL_ENV", "");
 });
 
 describe("generating a payment link", () => {
@@ -263,6 +264,7 @@ describe("status, expiry and renewal", () => {
 
   it("counts a live Stripe payment as real income (production only)", async () => {
     vi.stubEnv("PROD", true);
+    vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("STRIPE_MODE", "live");
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_realKey123");
     vi.stubEnv("PUBLIC_SITE_URL", "https://discreativo.com");

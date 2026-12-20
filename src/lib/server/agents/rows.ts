@@ -133,6 +133,7 @@ export function rowToOrderBase(row: Row) {
     revisionsUsed: int(row.revisions_used),
     deliveryNote: text(row.delivery_note),
     deliveredAt: nullableText(row.delivered_at),
+    sandbox: int(row.sandbox) === 1,
     createdAt: text(row.created_at),
     updatedAt: text(row.updated_at),
     version: int(row.version),

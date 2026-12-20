@@ -120,7 +120,7 @@ export async function loadOrders(scope: AgentScope, filter: { id?: string } = {}
     .filter((order) => !filter.id || order.id === filter.id)
     .map((order) => {
       const orderPayments = payments.filter((row) => row.orderId === order.id);
-      const payment = orderPaymentStatus(order.amountCents, orderPayments);
+      const payment = orderPaymentStatus(order.amountCents, orderPayments, order.sandbox);
       const latest = currentCheckout(checkouts.filter((row) => row.orderId === order.id));
       return {
         ...order,

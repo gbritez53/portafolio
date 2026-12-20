@@ -22,6 +22,37 @@ function getClient(): Client {
   return database;
 }
 
+/** Net of the confirmed payments of order `NEW.id` that a real order may count: never simulated ones. */
+const REAL_NET = `(SELECT COALESCE(SUM(CASE WHEN kind = 'refund' THEN -amount_cents ELSE amount_cents END), 0)
+  FROM agent_payments WHERE order_id = NEW.id AND status = 'confirmed' AND simulated = 0)`;
+
+/**
+ * Real vs test orders (D9), enforced by the database whatever the code does:
+ * - an order's `sandbox` flag is set once, at creation, and never changes;
+ * - a simulated payment (local simulation or Stripe test mode) is never stored for a real order;
+ * - a Stripe link's mode matches its order: test links only for test orders, live links only for real ones;
+ * - a real order becomes delivered only when real payments cover it.
+ */
+export const AGENT_ORDER_TRIGGERS = [
+  `CREATE TRIGGER IF NOT EXISTS agent_orders_sandbox_immutable BEFORE UPDATE OF sandbox ON agent_orders
+    WHEN NEW.sandbox IS NOT OLD.sandbox
+    BEGIN SELECT RAISE(ABORT, 'agent_orders.sandbox is immutable'); END`,
+  `CREATE TRIGGER IF NOT EXISTS agent_payments_simulated_insert_needs_test_order BEFORE INSERT ON agent_payments
+    WHEN NEW.simulated = 1 AND (SELECT sandbox FROM agent_orders WHERE id = NEW.order_id) = 0
+    BEGIN SELECT RAISE(ABORT, 'simulated payment on a real order'); END`,
+  `CREATE TRIGGER IF NOT EXISTS agent_payments_simulated_update_needs_test_order BEFORE UPDATE OF simulated, order_id ON agent_payments
+    WHEN NEW.simulated = 1 AND (SELECT sandbox FROM agent_orders WHERE id = NEW.order_id) = 0
+    BEGIN SELECT RAISE(ABORT, 'simulated payment on a real order'); END`,
+  `CREATE TRIGGER IF NOT EXISTS agent_checkout_sessions_mode_matches_order BEFORE INSERT ON agent_checkout_sessions
+    WHEN NEW.livemode = (SELECT sandbox FROM agent_orders WHERE id = NEW.order_id)
+    BEGIN SELECT RAISE(ABORT, 'checkout link: order mode mismatch'); END`,
+  `CREATE TRIGGER IF NOT EXISTS agent_orders_real_delivery_needs_real_payment BEFORE UPDATE OF work_status ON agent_orders
+    WHEN NEW.work_status = 'delivered' AND OLD.work_status <> 'delivered' AND NEW.sandbox = 0 AND NEW.amount_cents > 0
+      AND (${REAL_NET} < NEW.amount_cents
+        OR NOT EXISTS (SELECT 1 FROM agent_payments WHERE order_id = NEW.id AND status = 'confirmed' AND kind = 'payment' AND simulated = 0))
+    BEGIN SELECT RAISE(ABORT, 'a real order needs real payments to be delivered'); END`,
+];
+
 export async function getTurso(): Promise<Client> {
   const client = getClient();
 
@@ -359,7 +390,8 @@ export async function getTurso(): Promise<Client> {
           delivered_at TEXT,
           version INTEGER NOT NULL DEFAULT 1,
           created_at TEXT NOT NULL,
-          updated_at TEXT NOT NULL
+          updated_at TEXT NOT NULL,
+          sandbox INTEGER NOT NULL DEFAULT 0 CHECK (sandbox IN (0, 1))
         )`,
       // Entregables: referencias (nombre + enlace o descripcion). La subida de archivos privados queda pendiente.
       `CREATE TABLE IF NOT EXISTS agent_deliveries (
@@ -511,6 +543,13 @@ export async function getTurso(): Promise<Client> {
       "CREATE INDEX IF NOT EXISTS agent_instructions_agent_id_idx ON agent_instructions(agent_id)",
       "CREATE INDEX IF NOT EXISTS agent_interventions_agent_status_idx ON agent_interventions(agent_id, status)",
     ], "write");
+
+    // Pedidos reales y de prueba (D9): columna aditiva; los pedidos existentes quedan como reales (lado seguro).
+    const orderColumns = await client.execute("PRAGMA table_info(agent_orders)");
+    if (!orderColumns.rows.some((row) => String(row.name) === "sandbox")) {
+      await client.execute("ALTER TABLE agent_orders ADD COLUMN sandbox INTEGER NOT NULL DEFAULT 0 CHECK (sandbox IN (0, 1))");
+    }
+    for (const statement of AGENT_ORDER_TRIGGERS) await client.execute(statement);
 
     const paymentColumns = await client.execute("PRAGMA table_info(payments)");
     const hasPeriods = paymentColumns.rows.some((row) => String(row.name) === "periods");

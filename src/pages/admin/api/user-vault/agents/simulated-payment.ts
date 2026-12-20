@@ -6,12 +6,14 @@ import { getPaymentProvider, isSimulationAllowed, PaymentProviderUnavailable, re
 import { releaseLinksForManualPayment } from "@/lib/server/agents/payments/checkout";
 import { paymentResponse } from "@/lib/server/agents/payments/respond";
 import { loadOrders } from "@/lib/server/agents/queries";
+import { checkSimulatedPayment } from "@/lib/agents/orders";
 
 export const prerender = false;
 
 /**
  * "Simular pago (solo pruebas locales)". En produccion siempre 403. El cobro queda con provider = 'simulated' y
- * simulated = 1: desbloquea la entrega para probar el flujo, pero nunca cuenta como ingreso real.
+ * simulated = 1: desbloquea la entrega de un pedido de prueba para probar el flujo, pero nunca cuenta como ingreso real.
+ * Un pedido real lo rechaza (409), y la base de datos tambien (trigger, D9).
  */
 export const POST: APIRoute = async ({ locals, request }) => {
   const owner = requireOwner(locals);
@@ -25,6 +27,8 @@ export const POST: APIRoute = async ({ locals, request }) => {
     if (!order) return ownerNotFound("El pedido");
     if (order.workStatus === "cancelled") return failCode("Este pedido está cancelado.", 409, "invalid_state");
     if (order.amountCents === 0) return failCode("Un pedido de 0 € no necesita cobro.", 409, "invalid_state");
+    const testOrder = checkSimulatedPayment(order);
+    if (!testOrder.ok) return failCode(testOrder.error, 409, testOrder.code);
     const released = await releaseLinksForManualPayment(order.id, owner.userId);
     if (!released.ok) return failCode(released.error, released.status, released.code);
     const result = await recordPayment(getPaymentProvider("simulated"), {

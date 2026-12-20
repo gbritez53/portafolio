@@ -264,8 +264,10 @@ export interface Order {
   service: string;
   amountCents: number;
   paymentStatus: OrderPaymentStatus;
-  /** true si el cobro que lo desbloquea es simulado (no cuenta como ingreso real). */
+  /** true si el cobro que lo desbloquea es simulado (no cuenta como ingreso real). Solo posible en pedidos de prueba. */
   paymentSimulated: boolean;
+  /** Pedido de prueba (D9): creado fuera de Production. Solo estos admiten pagos simulados o de Stripe en modo prueba. */
+  sandbox: boolean;
   workStatus: OrderWorkStatus;
   progressPercent: number;
   progressNote: string;

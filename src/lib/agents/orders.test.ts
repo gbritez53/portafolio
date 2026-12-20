@@ -7,19 +7,24 @@ const payment = (amountCents: number, extra: Partial<{ kind: "payment" | "refund
 
 describe("order payment status (computed by the server)", () => {
   it("is unpaid without confirmed payments", () => {
-    expect(orderPaymentStatus(2500, [payment(2500, { status: "pending" })])).toEqual({ status: "unpaid", simulated: false });
+    expect(orderPaymentStatus(2500, [payment(2500, { status: "pending" })], false)).toEqual({ status: "unpaid", simulated: false });
   });
 
   it("is paid with a confirmed real payment", () => {
-    expect(orderPaymentStatus(2500, [payment(2500)])).toEqual({ status: "paid", simulated: false });
+    expect(orderPaymentStatus(2500, [payment(2500)], false)).toEqual({ status: "paid", simulated: false });
   });
 
-  it("flags an order unlocked only by a simulated payment", () => {
-    expect(orderPaymentStatus(2500, [payment(2500, { simulated: true })])).toEqual({ status: "paid", simulated: true });
+  it("flags a test order unlocked only by a simulated payment", () => {
+    expect(orderPaymentStatus(2500, [payment(2500, { simulated: true })], true)).toEqual({ status: "paid", simulated: true });
+  });
+
+  it("never counts a simulated payment on a real order: it stays unpaid (D9)", () => {
+    expect(orderPaymentStatus(2500, [payment(2500, { simulated: true })], false)).toEqual({ status: "unpaid", simulated: false });
+    expect(orderPaymentStatus(2500, [payment(2500, { simulated: true }), payment(2500)], false)).toEqual({ status: "paid", simulated: false });
   });
 
   it("is refunded after a confirmed refund", () => {
-    expect(orderPaymentStatus(2500, [payment(2500), payment(2500, { kind: "refund" })])).toEqual({ status: "refunded", simulated: false });
+    expect(orderPaymentStatus(2500, [payment(2500), payment(2500, { kind: "refund" })], false)).toEqual({ status: "refunded", simulated: false });
   });
 });
 

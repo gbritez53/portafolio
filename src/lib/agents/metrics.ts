@@ -31,7 +31,7 @@ export function computeMetrics(input: MetricsInput): AgentMetrics {
   const pendingIncomeCents = input.orders
     .filter((order) => order.workStatus !== "cancelled")
     .reduce((sum, order) => {
-      const paid = orderPaymentStatus(order.amountCents, real.filter((payment) => payment.orderId === order.id));
+      const paid = orderPaymentStatus(order.amountCents, real.filter((payment) => payment.orderId === order.id), false);
       if (paid.status === "paid" || paid.status === "refunded") return sum;
       const realNet = real.filter((payment) => payment.orderId === order.id).reduce((total, payment) => total + signed(payment), 0);
       return sum + Math.max(0, order.amountCents - realNet);

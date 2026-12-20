@@ -40,7 +40,20 @@ STRIPE_WEBHOOK_SECRET=whsec_...      # la del paso 3
 El servidor comprueba la configuración en cada petición:
 
 - La clave tiene que coincidir con el modo: `sk_test_`/`rk_test_` con `test`, y `sk_live_`/`rk_live_` con `live`.
-- El modo `live` **solo funciona en el servidor de producción**. En local siempre se rechaza, para que nunca se cobre dinero real desde tu ordenador.
+- Las claves live **solo funcionan en el entorno Production de Vercel** (`VERCEL_ENV=production`, que Vercel pone solo). En local y en los despliegues Preview se rechazan, para que nunca se cobre dinero real fuera de producción.
+
+### Pedidos reales y pedidos de prueba
+
+Cada pedido queda marcado al crearse, según el entorno, y la marca no cambia nunca:
+
+| Dónde se crea el pedido | Tipo | Qué cobros admite |
+|---|---|---|
+| Production (`VERCEL_ENV=production`) | **Real** | Stripe live y cobros manuales |
+| Preview, `VERCEL_ENV=development` o local | **De prueba** | Stripe en modo prueba y pagos simulados |
+
+- Un pago simulado o de prueba **nunca** desbloquea la entrega de un pedido real. Lo impiden las reglas del servidor y también la base de datos (triggers), aunque fallara el código.
+- Por eso las pruebas con el sandbox de Stripe se hacen en local o en un despliegue Preview: los pedidos que se crean allí son de prueba y no tocan pedidos reales ni ingresos.
+- En Production con `STRIPE_MODE=test`, Vera no puede generar enlaces para los pedidos reales: el panel responde que los enlaces de prueba solo sirven para pedidos de prueba.
 - Si falta algo, **Agentes → Configuración → Integraciones** lo marca como *Error de configuración* y nombra la variable, nunca su valor.
 
 ## 3. Configurar el webhook en local (Stripe CLI)
@@ -91,7 +104,7 @@ Otros casos que puedes probar:
 
 Después del pago de prueba:
 
-- **/dot → Pedidos**: el pedido muestra *Pago confirmado (modo prueba)* y la entrega queda habilitada.
+- **/dot → Pedidos**: el pedido (de prueba) muestra *Pago confirmado (modo prueba)* y la entrega queda habilitada. Un pedido real nunca se habilita con un pago de prueba.
 - **Agentes → Pedidos** (Gabriel) muestra:
   - el enlace con su id de Checkout Session (`cs_test_...`) y su PaymentIntent (`pi_...`);
   - la comisión de Stripe y el importe neto;
@@ -116,12 +129,13 @@ Hazlo solo cuando el flujo de prueba funcione de principio a fin.
    - `STRIPE_MODE` = `live`
    - `PUBLIC_SITE_URL` = `https://<tu dominio>`, con https y sin barra final
 3. Vuelve a desplegar para que las variables nuevas se apliquen.
-4. En **Agentes → Configuración → Integraciones** debe aparecer *Configurado en producción*. Pulsa **Verificar conexión**.
+4. En **Agentes → Configuración → Integraciones** debe aparecer *Configurado en producción*. Si pone *Error de configuración* con el mensaje de `VERCEL_ENV`, las claves live están en un entorno que no es Production. Pulsa **Verificar conexión**.
 5. Haz una compra real pequeña con tu propia tarjeta y devuélvela después desde Stripe. Así compruebas el cobro, la devolución y el panel.
 
 Notas:
 
-- Nada pasa a live por sí solo: hace falta `STRIPE_MODE=live` **y** una clave live **y** el servidor de producción.
+- Nada pasa a live por sí solo: hace falta `STRIPE_MODE=live` **y** una clave live **y** el entorno Production de Vercel (`VERCEL_ENV=production`). No pongas las claves live en Preview ni en Development: allí se rechazan.
+- Los pedidos creados antes de este cambio cuentan como reales.
 - Los eventos de un modo nunca afectan al otro. Un evento de prueba que llegue al endpoint live se ignora.
 - Si Gabriel registra un cobro manual mientras Stripe procesa un pago asíncrono, el panel lo bloquea. Si aun así llegan dos cobros, el segundo queda como *Requiere revisión de Gabriel*: devuélvelo desde Stripe.
 - Stripe reintenta los webhooks que fallan, y el servidor no procesa dos veces el mismo evento.

@@ -99,6 +99,7 @@ afterEach(() => {
   fake = undefined;
   useEnv(STRIPE_ENV);
   vi.stubEnv("PROD", false);
+  vi.stubEnv("VERCEL_ENV", "");
 });
 
 describe("Stripe integration status", () => {
@@ -138,6 +139,7 @@ describe("Stripe integration status", () => {
   it("reads «Configurado en producción» in live mode, and says so once the connection is verified", async () => {
     useEnv(LIVE_ENV);
     vi.stubEnv("PROD", true);
+    vi.stubEnv("VERCEL_ENV", "production");
     let item = await stripeItem();
     expect(item).toMatchObject({ status: "live_configured", statusLabel: "Configurado en producción", canVerify: true });
     expect(item.description).toContain("https://disenocreativo.example/api/webhooks/stripe");
@@ -237,6 +239,7 @@ describe("sales report with Stripe", () => {
   it("shows the payment reference and the Stripe fee of a live sale, and subtracts the fee from its margin", async () => {
     useEnv(LIVE_ENV);
     vi.stubEnv("PROD", true);
+    vi.stubEnv("VERCEL_ENV", "production");
     const orderId = await acceptedOrder(4000);
     expect((await asDot(dot.links.POST, "POST", { orderId, action: "generate" })).status).toBe(201);
     const [session] = (await (await getTurso()).execute({ sql: "SELECT stripe_session_id FROM agent_checkout_sessions WHERE order_id = ?", args: [orderId] })).rows;
