@@ -519,6 +519,8 @@ export interface AgentOverview extends Agent {
 
 export interface OwnerOverview {
   agents: AgentOverview[];
+  /** Unfiltered record counts. A sale is one order with a confirmed payment. */
+  tabCounts: { opportunities: number; quotes: number; orders: number; sales: number; testSales: number; activity: number };
   /** Solo datos reales (simulated = 0) de todos los agentes; el objetivo es la suma de sus objetivos. */
   totals: AgentMetrics;
   simulated: SimulatedSummary;

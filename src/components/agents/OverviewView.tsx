@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { BellRing, Bot, ChevronRight, FileText, FlaskConical, History, UserPlus, type LucideIcon } from "lucide-react";
 import type { AgentsViewProps, ViewId } from "@/components/agents/AgentsPage";
 import { ActivityFeed, Disclosure } from "@/components/agents/compact";
-import { Badge, EmptyState, InlineError, Panel, ProgressBar, ResourceView, smallButtonClass, smallPrimaryButtonClass, Stat, type Tone } from "@/components/agents/ui";
+import { Badge, EmptyState, InlineError, Panel, ProgressRing, ResourceView, smallButtonClass, smallPrimaryButtonClass, Stat, type Tone } from "@/components/agents/ui";
 import { FinanceDialog, labelClass, inputClass, primaryButtonClass, secondaryButtonClass } from "@/components/finances/FinanceDialog";
 import { useAgentsResource } from "@/hooks/useAgentsAdmin";
 import { accessAction, listInterventions, listOpportunities, listOrders, resolveIntervention } from "@/lib/agents-admin-api";
@@ -89,6 +89,23 @@ function OverviewContent({ overview, admin, agentNames, showToast, onOpen, testF
 
       {testFirst && testBlock}
 
+      <section aria-labelledby="agents-goal-title" className="relative isolate overflow-hidden rounded-[22px] bg-[linear-gradient(135deg,#2e3127_0%,#171917_55%,#0e0f0c_100%)] p-5 text-white shadow-[0_14px_38px_rgba(23,25,23,0.22)] sm:p-6">
+        <div className="absolute -bottom-24 -left-16 -z-10 size-64 rounded-full border-[40px] border-[#c9f568]/10" />
+        <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center">
+          <ProgressRing percent={progress.percent} label="Progreso hacia el objetivo con cobros reales" />
+          <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">
+            <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-[#c9f568]">Objetivo económico</p>
+            <h2 id="agents-goal-title" className="font-display text-2xl font-bold tracking-[-0.03em] sm:text-3xl">
+              {formatCents(progress.collectedCents)} <span className="text-white/70">de {formatCents(progress.goalCents)}</span>
+            </h2>
+            <p className="text-sm text-white/75">
+              {progress.percent === null ? "No hay objetivo configurado." : progress.reached ? "Objetivo alcanzado con cobros reales." : `Faltan ${formatCents(progress.remainingCents)} para el objetivo.`}
+            </p>
+            <p className="text-xs text-white/70">Solo cuentan cobros reales confirmados, descontando devoluciones. Los pagos simulados nunca suman.</p>
+          </div>
+        </div>
+      </section>
+
       <section aria-labelledby="agents-key-title" className="rounded-[22px] border border-[var(--line)] bg-[var(--surface)] p-3.5 sm:p-4">
         <h2 id="agents-key-title" className="sr-only">Indicadores reales</h2>
         <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -97,14 +114,6 @@ function OverviewContent({ overview, admin, agentNames, showToast, onOpen, testF
           <Stat label="Trabajos en curso" value={totals.jobsInProgress} hint={`${totals.jobsDelivered} entregados`} />
           <Stat label="Oportunidades abiertas" value={openOpps === null ? "…" : openOpps} />
         </dl>
-        <div className="mt-3 space-y-1.5">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs font-bold text-[var(--muted-strong)]">
-            <span>Objetivo: <span className="tabular-nums text-[var(--ink)]">{formatCents(progress.collectedCents)} de {formatCents(progress.goalCents)}</span></span>
-            <span>{progress.percent === null ? "Sin objetivo" : progress.reached ? "Objetivo alcanzado" : `Faltan ${formatCents(progress.remainingCents)}`}</span>
-          </div>
-          {progress.percent !== null && <ProgressBar percent={progress.percent} label="Progreso hacia el objetivo con cobros reales" />}
-          <p className="text-[11px] text-[var(--muted-strong)]">Solo cobros reales confirmados, menos devoluciones. Las pruebas nunca suman.</p>
-        </div>
         <Disclosure summary="Ver más estadísticas" className="mt-3">
           <dl className="grid grid-cols-2 gap-2 md:grid-cols-3">
             <Stat label="Presupuestos enviados" value={totals.quotesSent} />

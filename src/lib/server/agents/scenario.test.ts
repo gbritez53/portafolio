@@ -185,6 +185,7 @@ describe("§11 scenario with Clara", () => {
     state.orderId = randomUUID();
     const order = await asDot(dotApi.orders.POST, "POST", { id: state.orderId, quoteId: state.quote.id });
     expect(order).toMatchObject({ status: 201, body: { order: { amountCents: 2500, paymentStatus: "unpaid" } } });
+    expect((await asOwner(ownerApi.overview.GET)).body.tabCounts).toMatchObject({ opportunities: 1, quotes: 1, orders: 1, sales: 0, testSales: 0 });
     const early = await asDot(dotApi.deliveries.POST, "POST", { orderId: state.orderId, expectedVersion: order.body.order.version });
     expect(early).toMatchObject({ status: 409, body: { code: "payment_required" } });
     expect(await one("SELECT work_status, delivered_at FROM agent_orders WHERE id = ?", [state.orderId])).toMatchObject({ work_status: "pending", delivered_at: null });
@@ -228,6 +229,7 @@ describe("§11 scenario with Clara", () => {
     // Clara's order is a test order (D9): it stays out of every real indicator.
     expect(overview.body.totals).toMatchObject({ goalCents: 6000, collectedCents: 0, progressPercent: 0, salesClosed: 0, quotesSent: 0, jobsDelivered: 0, conversionRate: null, pendingIncomeCents: 0 });
     expect(overview.body.simulated).toMatchObject({ collectedCents: 2500, payments: 1 });
+    expect(overview.body.tabCounts).toEqual({ opportunities: 1, quotes: 1, orders: 1, sales: 0, testSales: 1, activity: (await one("SELECT COUNT(*) AS n FROM agent_activity")).n });
     expect(overview.body.simulated.label).toMatch(/simulad/i);
     const agent = overview.body.agents.find((row: { id: string }) => row.id === state.dot);
     expect(agent).toMatchObject({ status: "active", settings: { goalCents: 6000, approvalThresholdCents: 10000 }, metrics: { collectedCents: 0 } });
@@ -416,6 +418,7 @@ describe("Comprueba también", () => {
     expect((await asOwner(ownerApi.expenses.POST, "POST", { id: randomUUID(), agentId: state.dot, orderId, description: "Herramienta OCR (ficticia)", amountCents: 300, incurredOn: "2026-12-17" })).status).toBe(201);
     const overview = (await asOwner(ownerApi.overview.GET)).body;
     let totals = overview.totals;
+    expect(overview.tabCounts).toMatchObject({ sales: 1, testSales: 1 });
     expect(totals).toMatchObject({ collectedCents: 2500, commissionsCents: 100, expensesCents: 300, marginCents: 2100 });
     // Progreso hacia los 60 € de Dot: solo cobros reales confirmados.
     expect(overview.agents.find((row: { id: string }) => row.id === state.dot).metrics).toMatchObject({ goalCents: 6000, collectedCents: 2500, progressPercent: 41 });

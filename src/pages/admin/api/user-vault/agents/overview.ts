@@ -29,14 +29,34 @@ export const GET: APIRoute = async ({ locals }) => {
     const vatRateBps = rates.size === 1 ? [...rates][0] : null;
     const totals = await loadScopedMetrics({ allAgents: true }, goalCents, vatRateBps);
     const database = await getTurso();
-    const counts = await database.execute(`SELECT
+    // Match loadSalesReport: count a paid order once, even with multiple payments or refunds.
+    const counts = await database.execute(`
+      WITH sales_by_order AS (
+        SELECT o.id, (o.sandbox = 1 OR MIN(p.simulated) = 1) AS is_test
+        FROM agent_orders o JOIN agent_payments p ON p.order_id = o.id
+        WHERE p.status = 'confirmed'
+        GROUP BY o.id
+        HAVING MAX(p.kind = 'payment') = 1
+      )
+      SELECT
+        (SELECT COUNT(*) FROM agent_opportunities) AS opportunities,
+        (SELECT COUNT(*) FROM agent_quotes) AS quotes,
+        (SELECT COUNT(*) FROM agent_orders) AS orders,
+        (SELECT COUNT(*) FROM sales_by_order WHERE is_test = 0) AS sales,
+        (SELECT COUNT(*) FROM sales_by_order WHERE is_test = 1) AS test_sales,
+        (SELECT COUNT(*) FROM agent_activity) AS activity,
         (SELECT COUNT(*) FROM agent_quotes WHERE status = 'pending_approval') AS approvals,
         (SELECT COUNT(*) FROM agent_interventions WHERE status = 'open') AS interventions`);
+    const row = counts.rows[0];
     const body: OwnerOverview = {
       agents: overviews,
       totals,
       simulated: { label: SIMULATED_LABEL, ...totals.simulated },
-      pending: { approvals: Number(counts.rows[0]?.approvals ?? 0), interventions: Number(counts.rows[0]?.interventions ?? 0) },
+      tabCounts: {
+        opportunities: Number(row.opportunities), quotes: Number(row.quotes), orders: Number(row.orders),
+        sales: Number(row.sales), testSales: Number(row.test_sales), activity: Number(row.activity),
+      },
+      pending: { approvals: Number(row.approvals), interventions: Number(row.interventions) },
       recentActivity: await loadActivity({ allAgents: true }, { limit: 20 }),
     };
     return ok(body);

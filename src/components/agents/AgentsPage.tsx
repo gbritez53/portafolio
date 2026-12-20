@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Activity, Copy, FileText, Gauge, Lock, Package, RefreshCw, Settings, ShieldAlert, Target, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Activity, Clock, Copy, FileText, Gauge, Lock, Package, RefreshCw, Settings, ShieldAlert, Target, Users, Wallet, type LucideIcon } from "lucide-react";
 import { ActivityView } from "@/components/agents/ActivityView";
 import { OpportunitiesView } from "@/components/agents/OpportunitiesView";
 import { OrdersView } from "@/components/agents/OrdersView";
@@ -15,7 +15,7 @@ import { VaultGate } from "@/components/vault/VaultGate";
 import { useAgentsAdmin, type AgentsAdmin } from "@/hooks/useAgentsAdmin";
 import type { UserVaultAccess } from "@/hooks/useUserVault";
 import type { OwnerForbidden } from "@/lib/agents-admin/errors";
-import { agentLabel, type AgentOverview } from "@/types/agents";
+import { agentLabel, type AgentOverview, type OwnerOverview } from "@/types/agents";
 
 /** Lo que reciben todas las vistas de la seccion. */
 export interface AgentsViewProps {
@@ -92,7 +92,7 @@ function AgentsWorkspace({ active, userVault, onSwitchUser, environment }: { act
         </div>
       </header>
 
-      <ViewTabs value={view} onChange={setView} pendingApprovals={pendingApprovals} />
+      <ViewTabs value={view} onChange={setView} counts={admin.overview.data?.tabCounts} pendingApprovals={pendingApprovals} environment={environment} />
 
       <div role="tabpanel" id={`agents-panel-${view}`} aria-labelledby={`agents-tab-${view}`} tabIndex={-1} className="outline-none">
         {view === "overview" && <OverviewView {...viewProps} onOpen={setView} />}
@@ -110,8 +110,22 @@ function AgentsWorkspace({ active, userVault, onSwitchUser, environment }: { act
 }
 
 /** Pestanas de las vistas (patron tablist: flechas, Inicio y Fin). En movil se desplazan en horizontal. */
-function ViewTabs({ value, onChange, pendingApprovals }: { value: ViewId; onChange: (view: ViewId) => void; pendingApprovals: number }) {
+export function ViewTabs({ value, onChange, counts, pendingApprovals, environment }: {
+  value: ViewId;
+  onChange: (view: ViewId) => void;
+  counts?: OwnerOverview["tabCounts"];
+  pendingApprovals: number;
+  environment?: string;
+}) {
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const test = environment === "preview" || environment === "development";
+  const totals: Partial<Record<ViewId, number>> = {
+    opportunities: counts?.opportunities,
+    quotes: counts?.quotes,
+    orders: counts?.orders,
+    sales: test ? counts?.testSales : environment === "production" ? counts?.sales : undefined,
+    activity: counts?.activity,
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = views.findIndex((item) => item.id === value);
@@ -128,9 +142,11 @@ function ViewTabs({ value, onChange, pendingApprovals }: { value: ViewId; onChan
   };
 
   return (
-    <div role="tablist" aria-label="Vistas de Agentes" onKeyDown={onKeyDown} className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+    <div role="tablist" aria-label="Vistas de Agentes" onKeyDown={onKeyDown} className="relative -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
       {views.map(({ id, label, icon: Icon }) => {
         const selected = id === value;
+        const total = totals[id] ?? 0;
+        const qualifier = id === "sales" ? (test ? "de prueba" : "reales") : "en total";
         return (
           <button
             key={id}
@@ -142,16 +158,25 @@ function ViewTabs({ value, onChange, pendingApprovals }: { value: ViewId; onChan
             aria-controls={`agents-panel-${id}`}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(id)}
-            className={`inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-extrabold transition ${
+            className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-extrabold transition ${
               selected ? "border-[#cdbbff] bg-[#cdbbff] text-[#171917] shadow-[0_7px_18px_rgba(140,110,230,0.25)]" : "border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-muted)]"
             }`}
           >
             <Icon aria-hidden="true" className="size-4" />
             {label}
+            {total > 0 && (
+              <span title={`${label} ${qualifier} · ${total}`}
+                className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-extrabold tabular-nums ${
+                  selected ? "bg-[#171917] text-[#c9f568]" : "bg-[#c9f568] text-[#171917]"
+                }`}>
+                {total}<span className="sr-only"> {qualifier}</span>
+              </span>
+            )}
             {id === "quotes" && pendingApprovals > 0 && (
-              <span className="rounded-full bg-[#171917] px-2 text-xs text-white">
+              <span title="Pendientes de aprobación" className="inline-flex h-5 items-center gap-1 rounded-full bg-[#ffe099] px-1.5 text-[11px] tabular-nums text-[#432900]">
+                <Clock aria-hidden="true" className="size-3" />
                 {pendingApprovals}
-                <span className="sr-only"> pendientes de aprobación</span>
+                <span className="sr-only"> {pendingApprovals === 1 ? "pendiente" : "pendientes"} de aprobación</span>
               </span>
             )}
           </button>
