@@ -9,6 +9,8 @@ import {
 } from "@/lib/server/agents/api";
 import { ACTIVITY_EXISTS, activityStatement, type ActivityInput } from "@/lib/server/agents/activity";
 import { loadQuotes } from "@/lib/server/agents/queries";
+import { agentNames, quoteDocumentContent, quoteDocumentStatement } from "@/lib/server/agents/quote-pdf";
+import { currentEnvironment } from "@/lib/server/environment";
 import { DEFAULT_APPROVAL_THRESHOLD_CENTS, QUOTE_STATUS_LABELS } from "@/types/agents";
 
 export const prerender = false;
@@ -101,6 +103,12 @@ export const POST: APIRoute = async ({ locals, request }) => {
         args.push(now);
         guard = APPROVAL_GUARD;
         moveOpportunity("contacted", ["detected", "analyzed"]);
+        {
+          // Freeze the printable document of the sent revision (kept if it was already frozen): only if the send applied.
+          const content = quoteDocumentContent(quote, await agentNames(agentId), now);
+          const environment = currentEnvironment().name;
+          sideEffects.push((activityId) => quoteDocumentStatement({ quoteId: quote.id, agentId, content, environment }, { sql: ACTIVITY_EXISTS, args: [activityId] }));
+        }
         break;
       case "client_response":
         entry.action = "quote.client_response";

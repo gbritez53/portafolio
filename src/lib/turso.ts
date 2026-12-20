@@ -530,6 +530,24 @@ export async function getTurso(): Promise<Client> {
         BEGIN SELECT RAISE(ABORT, 'agent_activity is append-only'); END`,
       `CREATE TRIGGER IF NOT EXISTS agent_activity_no_delete BEFORE DELETE ON agent_activity
         BEGIN SELECT RAISE(ABORT, 'agent_activity is append-only'); END`,
+      // Printable document of each quote revision (JSON of exactly what the PDF shows), frozen on first view or on send.
+      // A sent or historical quote always renders from here, never from the current (mutable) quote row.
+      `CREATE TABLE IF NOT EXISTS agent_quote_documents (
+          id TEXT PRIMARY KEY,
+          quote_id TEXT NOT NULL REFERENCES agent_quotes(id),
+          agent_id TEXT NOT NULL,
+          revision INTEGER NOT NULL,
+          number TEXT NOT NULL,
+          content TEXT NOT NULL,
+          content_hash TEXT NOT NULL,
+          environment TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          UNIQUE (quote_id, revision)
+        )`,
+      `CREATE TRIGGER IF NOT EXISTS agent_quote_documents_no_update BEFORE UPDATE ON agent_quote_documents
+        BEGIN SELECT RAISE(ABORT, 'agent_quote_documents is append-only'); END`,
+      `CREATE TRIGGER IF NOT EXISTS agent_quote_documents_no_delete BEFORE DELETE ON agent_quote_documents
+        BEGIN SELECT RAISE(ABORT, 'agent_quote_documents is append-only'); END`,
       // Un pedido no se cobra dos veces: como mucho un cobro confirmado por pedido.
       "CREATE UNIQUE INDEX IF NOT EXISTS agent_payments_one_confirmed_idx ON agent_payments(order_id) WHERE kind = 'payment' AND status = 'confirmed'",
       "CREATE INDEX IF NOT EXISTS agent_sessions_agent_id_idx ON agent_sessions(agent_id)",
@@ -560,6 +578,12 @@ export async function getTurso(): Promise<Client> {
       await client.execute("ALTER TABLE agent_orders ADD COLUMN sandbox INTEGER NOT NULL DEFAULT 0 CHECK (sandbox IN (0, 1))");
     }
     for (const statement of AGENT_ORDER_TRIGGERS) await client.execute(statement);
+
+    // Commercial alias of an agent (e.g. Dot is shown as Vera): additive, '' = use display_name. Ids, handle and history stay.
+    const agentColumns = await client.execute("PRAGMA table_info(agents)");
+    if (!agentColumns.rows.some((row) => String(row.name) === "commercial_name")) {
+      await client.execute("ALTER TABLE agents ADD COLUMN commercial_name TEXT NOT NULL DEFAULT ''");
+    }
 
     const paymentColumns = await client.execute("PRAGMA table_info(payments)");
     const hasPeriods = paymentColumns.rows.some((row) => String(row.name) === "periods");
