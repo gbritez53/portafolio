@@ -26,6 +26,8 @@ export interface CallOptions {
   cookies?: ReturnType<typeof fakeCookies>;
   ip?: string;
   url?: string;
+  /** Extra request headers, e.g. Origin. */
+  headers?: Record<string, string>;
 }
 
 export async function call(handler: Handler | undefined, options: CallOptions = {}) {
@@ -33,7 +35,7 @@ export async function call(handler: Handler | undefined, options: CallOptions = 
   const url = options.url ?? "http://localhost/api/agent/test";
   const request = new Request(url, {
     method: options.method ?? "GET",
-    headers: options.body === undefined ? undefined : { "Content-Type": "application/json" },
+    headers: { ...(options.body === undefined ? {} : { "Content-Type": "application/json" }), ...options.headers },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
   const response = await handler({

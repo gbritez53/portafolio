@@ -5,7 +5,7 @@ import { consumeChallenge } from "@/lib/server/challenges";
 import { fail, ok, readBody } from "@/lib/server/http";
 import { findUser, sha256Hex } from "@/lib/server/vault-users";
 import { createVaultSession, resolveVaultSession, VAULT_COOKIE, vaultCookieOptions } from "@/lib/server/vault-session";
-import { getWebAuthnConfig } from "@/lib/server/webauthn-config";
+import { classifyVerificationError, getWebAuthnConfig, ORIGIN_NOT_ALLOWED_MESSAGE } from "@/lib/server/webauthn-config";
 import { AUTH_TOKEN_PATTERN, parseWrapper, type WrapperInput } from "@/lib/server/wrapper-input";
 import { SESSION_COOKIE } from "@/lib/site-session";
 import { getTurso } from "@/lib/turso";
@@ -61,8 +61,11 @@ export const POST: APIRoute = async ({ request, cookies }) => {
         expectedRPID: config.rpID,
         requireUserVerification: true,
       });
-    } catch {
-      return fail("No se pudo verificar la passkey.", 400);
+    } catch (error) {
+      // Only the category is logged: the library message can carry the challenge.
+      const failure = classifyVerificationError(error);
+      console.warn("WebAuthn register verification failed:", failure);
+      return fail(failure === "origin" || failure === "rp_id" ? ORIGIN_NOT_ALLOWED_MESSAGE : "No se pudo verificar la passkey.", 400);
     }
     if (!verification.verified) return fail("No se pudo verificar la passkey.", 400);
     const { credential } = verification.registrationInfo;

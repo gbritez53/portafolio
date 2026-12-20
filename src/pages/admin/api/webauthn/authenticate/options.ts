@@ -4,7 +4,8 @@ import { storeChallenge } from "@/lib/server/challenges";
 import { fail, ok, readBody } from "@/lib/server/http";
 import { consumeAttempt } from "@/lib/server/rate-limit";
 import { findUser } from "@/lib/server/vault-users";
-import { getWebAuthnConfig } from "@/lib/server/webauthn-config";
+import { currentEnvironment } from "@/lib/server/environment";
+import { checkWebAuthnOrigin, getWebAuthnConfig, ORIGIN_NOT_ALLOWED_MESSAGE, webAuthnDiagnosticsEnabled } from "@/lib/server/webauthn-config";
 import { getTurso } from "@/lib/turso";
 
 export const prerender = false;
@@ -15,6 +16,13 @@ export const POST: APIRoute = async ({ request }) => {
   try {
     const user = await findUser(body?.userId);
     if (!user || user.status !== "active") return fail("Usuario no encontrado.", 404);
+
+    const config = getWebAuthnConfig();
+    const problem = checkWebAuthnOrigin(config, request.headers.get("origin"));
+    if (problem) {
+      console.warn("WebAuthn authenticate options refused:", problem.reason);
+      return fail(ORIGIN_NOT_ALLOWED_MESSAGE, 400);
+    }
 
     const limit = await consumeAttempt(`webauthn:${user.id}`);
     if (!limit.allowed) {
@@ -28,7 +36,6 @@ export const POST: APIRoute = async ({ request }) => {
     });
     if (credentials.rows.length === 0) return fail("Este usuario no tiene passkeys.", 404);
 
-    const config = getWebAuthnConfig();
     const options = await generateAuthenticationOptions({
       rpID: config.rpID,
       userVerification: "required",
@@ -38,7 +45,7 @@ export const POST: APIRoute = async ({ request }) => {
       })),
     });
     const challengeId = await storeChallenge(options.challenge, "authenticate", user.id);
-    return ok({ options, challengeId });
+    return ok({ options, challengeId, diagnostics: webAuthnDiagnosticsEnabled(currentEnvironment()) });
   } catch (error) {
     console.error("WebAuthn authenticate options error:", error);
     return fail("No se pudo preparar el desbloqueo con passkey.", 503);

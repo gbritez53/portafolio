@@ -158,3 +158,31 @@ Puedes darle a Vera este texto:
 > - Entrega el trabajo solo cuando el pago esté confirmado. El panel no te dejará registrar la entrega antes.
 > - No puedes confirmar pagos, hacer devoluciones ni cambiar importes. Si un cliente pide una devolución, si ves **Requiere revisión de Gabriel** o si algo no cuadra, pulsa **Solicitar intervención de Gabriel** y explica el caso.
 > - Nunca pidas al cliente datos de tarjeta ni pagos fuera del enlace de Stripe.
+
+## 8. Passkeys en el Preview
+
+El panel usa passkeys, y una passkey queda atada al dominio donde se creó. En el entorno **Preview** de Vercel, configura:
+
+```bash
+WEBAUTHN_RP_ID=portafolio-git-feat-stripe-checkout-gbritez53s-projects.vercel.app
+WEBAUTHN_ORIGINS=https://portafolio-git-feat-stripe-checkout-gbritez53s-projects.vercel.app
+```
+
+- Abre el panel siempre desde esa URL estable de la rama. Las URL de cada despliegue (`portafolio-<hash>-…vercel.app`) se rechazan antes de pedir la passkey con el mensaje «Esta dirección no está autorizada para usar passkeys. Abre el panel desde la URL configurada en WEBAUTHN_ORIGINS.»
+- Astro incrusta estas variables en el build. Después de cambiarlas, vuelve a desplegar.
+- Las passkeys del Preview no sirven en Production, ni al revés: cada entorno tiene sus usuarios en su propia base de datos.
+
+**Diagnóstico.** En Preview y en local, cuando una passkey falla, el mensaje añade un bloque `[diagnóstico: etapa=…, error=…, código=…, rpId=…, host=…]` y la consola del navegador muestra `[passkey]` con los mismos datos. En Production solo aparece el mensaje. El diagnóstico nunca incluye el challenge, el código de recuperación, la salida PRF ni ninguna clave.
+
+| `error` | Qué significa |
+|---|---|
+| `SecurityError` o `RpIdMismatch` | El RP ID no corresponde al dominio de la página. |
+| `NotAllowedError` | Se canceló, se agotó el tiempo o el navegador no permitió la operación. |
+| `InvalidStateError` | Esa passkey ya existe en el autenticador. |
+| `NotSupportedError` o `ConstraintError` | El autenticador no admite la verificación de usuario o el algoritmo pedido. |
+| `UnknownError` | El autenticador falló al crear o usar la passkey. |
+| `TypeError` | Las opciones recibidas no son válidas. |
+| `WebAuthnUnavailable` | El navegador no ofrece WebAuthn en esta página. |
+
+`etapa=registration` indica que falló la creación de la passkey. `etapa=prf` indica que la passkey se creó, pero falló la segunda confirmación que lee su clave de cifrado (PRF). `etapa=authentication` indica un fallo al desbloquear.
+

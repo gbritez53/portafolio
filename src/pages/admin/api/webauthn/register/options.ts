@@ -5,7 +5,8 @@ import { fail, ok, readBody } from "@/lib/server/http";
 import { consumeAttempt } from "@/lib/server/rate-limit";
 import { findUser } from "@/lib/server/vault-users";
 import { isFreshUnlock, resolveVaultSessionInfo, VAULT_COOKIE } from "@/lib/server/vault-session";
-import { getWebAuthnConfig } from "@/lib/server/webauthn-config";
+import { currentEnvironment } from "@/lib/server/environment";
+import { checkWebAuthnOrigin, getWebAuthnConfig, ORIGIN_NOT_ALLOWED_MESSAGE, webAuthnDiagnosticsEnabled } from "@/lib/server/webauthn-config";
 import { SESSION_COOKIE } from "@/lib/site-session";
 import { getTurso } from "@/lib/turso";
 
@@ -28,12 +29,18 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       }
     }
 
+    const config = getWebAuthnConfig();
+    const problem = checkWebAuthnOrigin(config, request.headers.get("origin"));
+    if (problem) {
+      console.warn("WebAuthn register options refused:", problem.reason);
+      return fail(ORIGIN_NOT_ALLOWED_MESSAGE, 400);
+    }
+
     const limit = await consumeAttempt(`webauthn:${user.id}`);
     if (!limit.allowed) {
       return fail("Demasiados intentos. Espera unos minutos.", 429, { "Retry-After": String(limit.retryAfterSeconds) });
     }
 
-    const config = getWebAuthnConfig();
     const database = await getTurso();
     const existing = await database.execute({
       sql: "SELECT credential_id, transports FROM webauthn_credentials WHERE user_id = ?",
@@ -52,7 +59,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       authenticatorSelection: { residentKey: "preferred", userVerification: "required" },
     });
     const challengeId = await storeChallenge(options.challenge, user.status === "active" ? "step_up" : "register", user.id);
-    return ok({ options, challengeId });
+    return ok({ options, challengeId, diagnostics: webAuthnDiagnosticsEnabled(currentEnvironment()) });
   } catch (error) {
     console.error("WebAuthn register options error:", error);
     return fail("No se pudo preparar el registro de la passkey.", 503);

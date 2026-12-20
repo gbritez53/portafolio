@@ -6,7 +6,7 @@ import { fail, ok, readBody } from "@/lib/server/http";
 import { consumeAttempt, resetAttempts } from "@/lib/server/rate-limit";
 import { findUser, toWrapperRow } from "@/lib/server/vault-users";
 import { createVaultSession, VAULT_COOKIE, vaultCookieOptions } from "@/lib/server/vault-session";
-import { getWebAuthnConfig } from "@/lib/server/webauthn-config";
+import { classifyVerificationError, getWebAuthnConfig } from "@/lib/server/webauthn-config";
 import { SESSION_COOKIE } from "@/lib/site-session";
 import { getTurso } from "@/lib/turso";
 
@@ -59,8 +59,10 @@ export const POST: APIRoute = async ({ request, cookies }) => {
           transports: String(row.transports) ? (String(row.transports).split(",") as AuthenticatorTransport[]) : undefined,
         },
       });
-    } catch {
-      // Incluye origen/rpID incorrectos y contador que no avanza (PA-7).
+    } catch (error) {
+      // Incluye origen/rpID incorrectos y contador que no avanza (PA-7). La respuesta sigue siendo generica;
+      // solo la categoria va al log (el mensaje de la libreria puede llevar el challenge).
+      console.warn("WebAuthn authenticate verification failed:", classifyVerificationError(error));
       return fail(GENERIC_FAILURE, 400);
     }
     if (!verification.verified) return fail(GENERIC_FAILURE, 400);

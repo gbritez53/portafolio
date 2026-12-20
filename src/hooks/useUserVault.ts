@@ -128,8 +128,8 @@ export function useUserVault() {
   // Desbloqueo fresco: devuelve los bytes crudos de la DEK. Lo usan el desbloqueo normal y el step-up.
   const fetchDekBytes = useCallback(async (user: ActiveVaultUser, method: UnlockMethod): Promise<Uint8Array> => {
     if (method.kind === "passkey") {
-      const { options, challengeId } = await authenticateOptions(user.id);
-      const { response, prfFirst } = await getAssertion(options);
+      const { options, challengeId, diagnostics } = await authenticateOptions(user.id);
+      const { response, prfFirst } = await getAssertion(options, { diagnostics });
       const { wrapper } = await authenticateVerify({ userId: user.id, challengeId, response });
       if (!wrapper) {
         throw new Error("Esta passkey no permite descifrar la bóveda. Usa tu código de recuperación.");
@@ -194,8 +194,8 @@ export function useUserVault() {
       throw new Error("El código no coincide. Revísalo y vuelve a escribirlo.");
     }
 
-    const { options, challengeId } = await registerOptions(draft.user.id);
-    const { response, prfFirst } = await createPasskey(options);
+    const { options, challengeId, diagnostics } = await registerOptions(draft.user.id);
+    const { response, prfFirst } = await createPasskey(options, { diagnostics });
     const passkeyWrapper = prfFirst ? await buildPasskeyWrapper(draft.dek, prfFirst, draft.user.id) : undefined;
     const recovery = await buildRecoveryWrapper(draft.dek, draft.recoveryCode, draft.user.id);
     await registerVerify({
@@ -223,8 +223,8 @@ export function useUserVault() {
     if (!active || !dek) throw new Error("Desbloquea tu bóveda primero.");
     const bytes = await fetchDekBytes(active, method);
     try {
-      const { options, challengeId } = await registerOptions(active.id);
-      const { response, prfFirst } = await createPasskey(options);
+      const { options, challengeId, diagnostics } = await registerOptions(active.id);
+      const { response, prfFirst } = await createPasskey(options, { diagnostics });
       if (!prfFirst) {
         throw new Error("Este autenticador no admite PRF, así que no serviría para desbloquear la bóveda.");
       }

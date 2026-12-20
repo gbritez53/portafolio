@@ -85,12 +85,12 @@ export interface RegisterVerifyBody {
 }
 
 export const registerOptions = (userId: string) =>
-  request<{ options: PublicKeyCredentialCreationOptionsJSON; challengeId: string }>("webauthn/register/options", send("POST", { userId }));
+  request<{ options: PublicKeyCredentialCreationOptionsJSON; challengeId: string; diagnostics?: boolean }>("webauthn/register/options", send("POST", { userId }));
 export const registerVerify = (body: RegisterVerifyBody) =>
   request<{ ok: true; credentialId: string; prfCapable: boolean }>("webauthn/register/verify", send("POST", body));
 
 export const authenticateOptions = (userId: string) =>
-  request<{ options: PublicKeyCredentialRequestOptionsJSON; challengeId: string }>("webauthn/authenticate/options", send("POST", { userId }));
+  request<{ options: PublicKeyCredentialRequestOptionsJSON; challengeId: string; diagnostics?: boolean }>("webauthn/authenticate/options", send("POST", { userId }));
 export const authenticateVerify = (body: { userId: string; challengeId: string; response: AuthenticationResponseJSON }) =>
   request<{ userId: string; wrapper: WrapperDto | null }>("webauthn/authenticate/verify", send("POST", body));
 
