@@ -114,6 +114,7 @@ export function AgentSalesPanel({ sales }: { sales: AgentSalesController }) {
         <div className="min-w-0">
           <p className="truncate text-sm font-extrabold text-[var(--ink)]">
             {sale.clientName} <span className="font-bold text-[var(--muted-strong)]">· {sale.service}</span>
+            {sale.sandbox && <span className="ml-2 inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--line-strong)] px-2 py-0.5 text-[11px] font-bold text-[var(--muted-strong)]"><FlaskConical aria-hidden="true" className="size-3" /> Pedido de prueba</span>}
           </p>
           <p className="text-xs text-[var(--muted-strong)]">
             {sale.orderCode} · {sale.quoteNumber} · {sale.agentName}{paid && ` · Cobrado el ${paid}`}
@@ -172,7 +173,7 @@ export function AgentSalesPanel({ sales }: { sales: AgentSalesController }) {
 
           {report.simulated.sales.length > 0 && (
             <section aria-labelledby="agent-sales-simulated" className="space-y-2">
-              <h3 id="agent-sales-simulated" className={`${sectionTitleClass} flex items-center gap-1.5`}><FlaskConical aria-hidden="true" className="size-3.5" /> Ventas simuladas</h3>
+              <h3 id="agent-sales-simulated" className={`${sectionTitleClass} flex items-center gap-1.5`}><FlaskConical aria-hidden="true" className="size-3.5" /> Ventas de prueba</h3>
               <p className="rounded-xl bg-[var(--warning-soft)] px-3 py-2 text-xs font-bold text-[var(--warning-text)]">{report.simulated.label}</p>
               <TotalsGrid totals={report.simulated.totals} />
               <ul className={listClass}>{report.simulated.sales.map(saleRow)}</ul>

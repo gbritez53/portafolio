@@ -53,7 +53,7 @@ Cada pedido queda marcado al crearse, según el entorno, y la marca no cambia nu
 
 - Un pago simulado o de prueba **nunca** desbloquea la entrega de un pedido real, y un pedido de prueba **nunca** admite un cobro manual real. Lo impiden las reglas del servidor y también la base de datos (triggers), aunque fallara el código.
 - Un pedido de prueba queda fuera de **todos** los indicadores reales: ingresos cobrados y pendientes, encargos en curso y entregados, presupuestos enviados y ventas cerradas, ventas, margen y progreso del objetivo. Sus cobros aparecen aparte, como datos de prueba.
-- Los pedidos y cobros de prueba siguen visibles: llevan la etiqueta *Pedido de prueba* en /dot, en **Agentes → Pedidos** y en **Ventas de agentes** (apartado de pruebas).
+- Los pedidos y cobros de prueba siguen visibles: llevan la etiqueta *Pedido de prueba* en /dot, en **Agentes → Pedidos**, en **Agentes → Ventas** y en **Autónomo → Ventas de agentes** (apartado *Ventas de prueba*).
 - Los datos históricos no se modifican: si un pedido de prueba ya tenía un cobro manual de antes de esta regla, la fila se conserva tal cual, cuenta como dato de prueba y se puede seguir devolviendo.
 - Por eso las pruebas con el sandbox de Stripe se hacen en local o en un despliegue Preview: los pedidos que se crean allí son de prueba y no tocan pedidos reales ni indicadores reales. Aun así, es preferible una base local (`TURSO_DATABASE_URL=file:local-agents.db`) para no mezclar datos de prueba con los de producción.
 - En Production con `STRIPE_MODE=test`, Vera no puede generar enlaces para los pedidos reales: el panel responde que los enlaces de prueba solo sirven para pedidos de prueba.
