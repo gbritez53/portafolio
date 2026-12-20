@@ -5,7 +5,7 @@ import { databaseFailure, noAgent } from "@/lib/server/agents/api";
 import { loadOperatingEnvironment } from "@/lib/server/agents/operating-environment";
 import { loadInstructions, loadMetrics, loadSettings } from "@/lib/server/agents/queries";
 import { rowToAgent } from "@/lib/server/agents/rows";
-import { AGENT_PERMISSIONS } from "@/types/agents";
+import { AGENT_PERMISSIONS, agentLabel } from "@/types/agents";
 
 export const prerender = false;
 
@@ -25,10 +25,10 @@ export const GET: APIRoute = async ({ locals }) => {
       },
     ], "read");
     if (!agentRows.rows[0]) return noAgent();
-    const { id, handle, displayName, status } = rowToAgent(agentRows.rows[0]);
+    const { id, handle, displayName, commercialName, status } = rowToAgent(agentRows.rows[0]);
     const settings = await loadSettings(agentId);
     return ok({
-      agent: { id, handle, displayName, status },
+      agent: { id, handle, displayName, commercialName, label: agentLabel({ displayName, commercialName }), status },
       mission: {
         goalCents: settings.goalCents,
         approvalThresholdCents: settings.approvalThresholdCents,

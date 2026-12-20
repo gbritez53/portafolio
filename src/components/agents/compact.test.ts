@@ -1,0 +1,31 @@
+// Compact activity feed (S7): one line per event with actor alias, client, human label and stored amount.
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { ActivityFeed, Disclosure } from "@/components/agents/compact";
+import type { AgentActivity } from "@/types/agents";
+
+const html = (type: unknown, props: Record<string, unknown>) => renderToStaticMarkup(createElement(type as never, props as never));
+const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const row = (overrides: Partial<AgentActivity>): AgentActivity => ({
+  id: "r1", agentId: "a1", actor: "system", source: "server", action: "payment.simulated", entityType: "order", entityId: "o1",
+  result: "Cobro de prueba con Stripe", summary: "ORD-1 · 15,00 €", evidenceText: "", evidenceUrl: "", createdAt: "2026-12-20T11:56:00.000Z", clientName: "Nova Market", ...overrides,
+});
+
+describe("ActivityFeed", () => {
+  it("renders one readable line per event, collapsed, without technical ids in the line", () => {
+    const markup = html(ActivityFeed, { entries: [row({}), row({ id: "r2", actor: "owner", summary: "ORD-1 · 89,00 €" }), row({ id: "r3", actor: "agent", source: "agent", action: "payment_link.shared" })], agentNames: { a1: "Vera" } });
+    const visible = text(markup);
+    expect(visible).toContain("Stripe Sandbox · Nova Market · Cobro de prueba en Stripe Sandbox · 15,00 €");
+    expect(visible).toContain("Gabriel · Nova Market · Cobro simulado (sin Stripe) · 89,00 €");
+    expect(visible).toContain("Vera · Nova Market · Enlace de pago compartido con el cliente");
+    expect(visible).not.toContain("payment_link.shared");
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).toContain('aria-label="Verificado por el servidor"');
+    expect(markup).toContain('aria-label="Registrado por Vera"');
+  });
+
+  it("keeps collapsible sections closed by default", () => {
+    expect(html(Disclosure, { summary: "Ver más estadísticas", children: "x" })).not.toContain(" open");
+  });
+});

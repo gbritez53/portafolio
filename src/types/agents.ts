@@ -155,6 +155,8 @@ export interface Agent {
   id: string;
   handle: string;
   displayName: string;
+  /** Commercial alias shown to people (e.g. "Vera"); '' = use displayName. The handle stays the internal identity. */
+  commercialName: string;
   status: AgentStatus;
   hasCredential: boolean;
   createdAt: string;
@@ -173,6 +175,9 @@ export interface AgentSettings {
   version: number;
   updatedAt: string;
 }
+
+/** Name shown in the panels and documents: the commercial alias when set, otherwise the internal display name. */
+export const agentLabel = (agent: Pick<Agent, "displayName" | "commercialName">) => agent.commercialName.trim() || agent.displayName;
 
 export const DEFAULT_GOAL_CENTS = 6000;
 export const DEFAULT_APPROVAL_THRESHOLD_CENTS = 10000;
@@ -386,6 +391,8 @@ export interface AgentActivity {
   evidenceText: string;
   evidenceUrl: string;
   createdAt: string;
+  /** Client of the row's opportunity, quote or order, joined by the server when listing; absent elsewhere. */
+  clientName?: string;
 }
 
 export interface AgentInstruction {

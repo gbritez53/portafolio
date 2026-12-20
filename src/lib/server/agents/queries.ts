@@ -287,7 +287,16 @@ export async function loadActivity(scope: AgentScope, filter: { entityType?: Act
   if (filter.entityType) { conditions.push("entity_type = ?"); args.push(filter.entityType); }
   if (filter.entityId) { conditions.push("entity_id = ?"); args.push(filter.entityId); }
   args.push(Math.min(Math.max(filter.limit ?? 100, 1), 500));
-  const result = await database.execute({ sql: `SELECT * FROM agent_activity WHERE ${conditions.join(" AND ")} ORDER BY created_at DESC, rowid DESC LIMIT ?`, args });
+  // The client name is read from the row's entity (read-only join): the stored history is never changed.
+  const result = await database.execute({
+    sql: `SELECT agent_activity.*, CASE entity_type
+        WHEN 'opportunity' THEN (SELECT client_alias FROM agent_opportunities WHERE agent_opportunities.id = agent_activity.entity_id)
+        WHEN 'quote' THEN (SELECT client_name FROM agent_quotes WHERE agent_quotes.id = agent_activity.entity_id)
+        WHEN 'order' THEN (SELECT client_name FROM agent_orders WHERE agent_orders.id = agent_activity.entity_id)
+      END AS client_name
+      FROM agent_activity WHERE ${conditions.join(" AND ")} ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+    args,
+  });
   return result.rows.map(rowToActivity);
 }
 

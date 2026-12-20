@@ -19,6 +19,7 @@ export function rowToAgent(row: Row): Agent {
     id: text(row.id),
     handle: text(row.handle),
     displayName: text(row.display_name),
+    commercialName: text(row.commercial_name),
     status: text(row.status) as AgentStatus,
     hasCredential: typeof row.passphrase_hash === "string" && row.passphrase_hash.length > 0,
     createdAt: text(row.created_at),
@@ -187,6 +188,7 @@ export function rowToActivity(row: Row): AgentActivity {
     evidenceText: text(row.evidence_text),
     evidenceUrl: text(row.evidence_url),
     createdAt: text(row.created_at),
+    ...(row.client_name !== undefined ? { clientName: text(row.client_name) } : {}),
   };
 }
 

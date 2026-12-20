@@ -10,6 +10,9 @@ import type { AgentSettings } from "@/types/agents";
 
 export const prerender = false;
 
+/** Commercial alias: plain text up to 40 characters; '' clears it (the internal display name is shown). */
+const isCommercialName = (value: unknown): value is string => typeof value === "string" && value.trim().length <= 40 && !/[<>\u0000-\u001f]/.test(value);
+
 const isVatRate = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 10000;
 
 async function readSettings(agentId: string): Promise<AgentSettings | null> {
@@ -49,7 +52,10 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
   if (body.vatRateBps !== undefined && body.vatRateBps !== null && !isVatRate(body.vatRateBps)) {
     return fail("El tipo de IVA va en puntos básicos entre 0 y 10000 (2100 = 21 %), o null si es desconocido.", 400);
   }
-  if (body.goalCents === undefined && body.approvalThresholdCents === undefined && body.vatRateBps === undefined) {
+  if (body.commercialName !== undefined && !isCommercialName(body.commercialName)) {
+    return fail("El nombre comercial admite hasta 40 caracteres de texto.", 400);
+  }
+  if (body.goalCents === undefined && body.approvalThresholdCents === undefined && body.vatRateBps === undefined && body.commercialName === undefined) {
     return fail("No hay cambios que guardar.", 400);
   }
   try {
@@ -61,7 +67,11 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
       approvalThresholdCents: (body.approvalThresholdCents as number | undefined) ?? current.approvalThresholdCents,
       vatRateBps: body.vatRateBps === undefined ? current.vatRateBps : (body.vatRateBps as number | null),
     };
+    const agentRow = await (await getTurso()).execute({ sql: "SELECT display_name, commercial_name FROM agents WHERE id = ?", args: [current.agentId] });
+    const currentName = String(agentRow.rows[0]?.commercial_name ?? "");
+    const nextName = body.commercialName === undefined ? currentName : (body.commercialName as string).trim();
     const changes = [
+      nextName !== currentName ? `nombre comercial «${currentName || String(agentRow.rows[0]?.display_name ?? "")}» → «${nextName || String(agentRow.rows[0]?.display_name ?? "")}»` : "",
       next.goalCents !== current.goalCents ? `objetivo ${formatEuros(current.goalCents)} → ${formatEuros(next.goalCents)}` : "",
       next.approvalThresholdCents !== current.approvalThresholdCents
         ? `límite de aprobación ${formatEuros(current.approvalThresholdCents)} → ${formatEuros(next.approvalThresholdCents)}` : "",
@@ -76,6 +86,7 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
           WHERE agent_id = ? AND version = ?`,
         args: [next.goalCents, next.approvalThresholdCents, next.vatRateBps, now, current.agentId, current.version],
       },
+      { sql: "UPDATE agents SET commercial_name = ?, updated_at = ? WHERE id = ?", args: [nextName, now, current.agentId] },
       activityStatement({
         agentId: current.agentId, actor: "owner", actorId: owner.userId, source: "server", action: "settings.updated",
         entityType: "settings", entityId: current.agentId, result: "Guardada", summary: changes.join(" · "),

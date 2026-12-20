@@ -152,7 +152,7 @@ export interface AccessResult {
 }
 export const accessAction = (action: AccessAction, agentId?: string) => request<AccessResult>("access", send("POST", { action, agentId }));
 
-export const updateSettings = (body: { agentId: string; expectedVersion: number; goalCents?: number; approvalThresholdCents?: number; vatRateBps?: number | null }) =>
+export const updateSettings = (body: { agentId: string; expectedVersion: number; goalCents?: number; approvalThresholdCents?: number; vatRateBps?: number | null; commercialName?: string }) =>
   request<{ settings: AgentSettings }>("settings", send("PATCH", body)).then((r) => r.settings);
 
 export const createInstruction = (agentId: string, body: string) =>

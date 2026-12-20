@@ -329,3 +329,21 @@ describe("agent API surface", () => {
     }
   });
 });
+
+describe("activity client context and commercial alias", () => {
+  it("lists activity with the client of its entity, without changing the stored row", async () => {
+    const id = await newOpportunity(dot, { clientAlias: "Nova Market" });
+    const list = (await call(activity.GET as never, { agentId: dot, url: "http://localhost/api/agent/activity?limit=500" })).body.activity as Array<{ entityId: string; clientName?: string }>;
+    expect(list.find((row) => row.entityId === id)?.clientName).toBe("Nova Market");
+    const stored = await one("SELECT * FROM agent_activity WHERE entity_id = ?", [id]);
+    expect(stored && "client_name" in stored).toBe(false);
+  });
+
+  it("returns the commercial alias in /me while the handle stays the internal identity", async () => {
+    await rows("UPDATE agents SET commercial_name = 'Vera' WHERE id = ?", [dot]);
+    const body = (await call(me.GET as never, { agentId: dot })).body as { agent: { handle: string; displayName: string; commercialName: string; label: string } };
+    expect(body.agent).toMatchObject({ handle: "dot", displayName: "Dot", commercialName: "Vera", label: "Vera" });
+    await rows("UPDATE agents SET commercial_name = '' WHERE id = ?", [dot]);
+    expect(((await call(me.GET as never, { agentId: dot })).body as { agent: { label: string } }).agent.label).toBe("Dot");
+  });
+});

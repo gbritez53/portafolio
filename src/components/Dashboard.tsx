@@ -86,7 +86,7 @@ export function UnlockedDashboard({ onLock, environment }: { onLock: PanelSessio
           <AutonomoPage userVault={userVault} />
         </div>
         <div className={activeSection === "agents" ? "block" : "hidden"}>
-          <AgentsPage userVault={userVault} active={activeSection === "agents"} />
+          <AgentsPage userVault={userVault} active={activeSection === "agents"} environment={environment} />
         </div>
       </div>
     </main>

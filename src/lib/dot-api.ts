@@ -69,7 +69,7 @@ export const redeemInvitation = (code: string, passphrase: string) =>
 // Mision
 
 export interface DotMe {
-  agent: { id: string; handle: string; displayName: string; status: AgentStatus };
+  agent: { id: string; handle: string; displayName: string; commercialName: string; label: string; status: AgentStatus };
   mission: { goalCents: number; approvalThresholdCents: number; currency: "EUR"; timezone: "Europe/Madrid" };
   instructions: AgentInstruction[];
   metrics: AgentMetrics;

@@ -15,7 +15,7 @@ import { VaultGate } from "@/components/vault/VaultGate";
 import { useAgentsAdmin, type AgentsAdmin } from "@/hooks/useAgentsAdmin";
 import type { UserVaultAccess } from "@/hooks/useUserVault";
 import type { OwnerForbidden } from "@/lib/agents-admin/errors";
-import type { AgentOverview } from "@/types/agents";
+import { agentLabel, type AgentOverview } from "@/types/agents";
 
 /** Lo que reciben todas las vistas de la seccion. */
 export interface AgentsViewProps {
@@ -23,9 +23,11 @@ export interface AgentsViewProps {
   agents: AgentOverview[];
   agentNames: Record<string, string>;
   showToast: (message: string) => void;
+  /** Deployment decided by the server ("production", "preview", ...): anything but production shows test data first. */
+  environment?: string;
 }
 
-type ViewId = "overview" | "opportunities" | "quotes" | "orders" | "sales" | "activity" | "settings";
+export type ViewId = "overview" | "opportunities" | "quotes" | "orders" | "sales" | "activity" | "settings";
 
 const views: Array<{ id: ViewId; label: string; icon: LucideIcon }> = [
   { id: "overview", label: "Resumen", icon: Gauge },
@@ -38,17 +40,17 @@ const views: Array<{ id: ViewId; label: string; icon: LucideIcon }> = [
 ];
 
 // Solo el propietario configurado en el servidor (AGENTS_OWNER_USER_ID) ve los datos: la boveda abierta no basta.
-export function AgentsPage({ userVault, active }: { userVault: UserVaultAccess; active: boolean }) {
+export function AgentsPage({ userVault, active, environment }: { userVault: UserVaultAccess; active: boolean; environment?: string }) {
   return (
     <VaultGate userVault={userVault} section="Agentes">
       {(switchUser) => userVault.active && (
-        <AgentsWorkspace key={userVault.active.id} active={active} userVault={userVault} onSwitchUser={switchUser} />
+        <AgentsWorkspace key={userVault.active.id} active={active} userVault={userVault} onSwitchUser={switchUser} environment={environment} />
       )}
     </VaultGate>
   );
 }
 
-function AgentsWorkspace({ active, userVault, onSwitchUser }: { active: boolean; userVault: UserVaultAccess; onSwitchUser: () => void }) {
+function AgentsWorkspace({ active, userVault, onSwitchUser, environment }: { active: boolean; userVault: UserVaultAccess; onSwitchUser: () => void; environment?: string }) {
   const admin = useAgentsAdmin(active, userVault.handleSessionError);
   const [view, setView] = useState<ViewId>("overview");
   const [toast, setToast] = useState("");
@@ -61,36 +63,32 @@ function AgentsWorkspace({ active, userVault, onSwitchUser }: { active: boolean;
   }, []);
 
   const agents = useMemo(() => admin.overview.data?.agents ?? [], [admin.overview.data]);
-  const agentNames = useMemo(() => Object.fromEntries(agents.map((agent) => [agent.id, agent.displayName])), [agents]);
+  const agentNames = useMemo(() => Object.fromEntries(agents.map((agent) => [agent.id, agentLabel(agent)])), [agents]);
 
   if (admin.forbidden) {
     return <OwnerOnly forbidden={admin.forbidden} onRetry={admin.retryAccess} onSwitchUser={onSwitchUser} />;
   }
 
   const pendingApprovals = admin.overview.data?.pending.approvals ?? 0;
-  const viewProps: AgentsViewProps = { admin, agents, agentNames, showToast };
+  const viewProps: AgentsViewProps = { admin, agents, agentNames, showToast, environment };
 
   return (
     <div className="space-y-4">
-      <header className="relative isolate overflow-hidden rounded-[22px] bg-[linear-gradient(135deg,#2e3127_0%,#171917_55%,#0e0f0c_100%)] px-5 py-4 text-white shadow-[0_14px_38px_rgba(23,25,23,0.28)] sm:px-7 sm:py-5 lg:px-8">
-        <div className="absolute -right-12 -top-20 -z-10 size-52 rounded-full border-[34px] border-[#c9f568]/10" />
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="mb-1 text-xs font-bold text-white/70">Panel de {userVault.active?.name ?? "Gabriel"}</p>
-            <h1 className="font-display text-[clamp(1.35rem,4.5vw,2rem)] font-bold leading-tight tracking-[-0.03em]">Agentes</h1>
-            <p className="mt-1 text-sm text-white/70">Supervisa el trabajo de tus agentes con datos verificados por el servidor.</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={admin.refresh} className={headerButtonClass}>
-              <RefreshCw aria-hidden="true" className={`size-4 ${admin.overview.loading ? "animate-spin" : ""}`} /> Actualizar
-            </button>
-            <button type="button" onClick={onSwitchUser} className={headerButtonClass}>
-              <Users aria-hidden="true" className="size-4" /> Cambiar de usuario
-            </button>
-            <button type="button" onClick={userVault.lock} className={headerButtonClass}>
-              <Lock aria-hidden="true" className="size-4" /> Bloquear
-            </button>
-          </div>
+      <header className="relative isolate flex items-center justify-between gap-3 overflow-hidden rounded-[22px] bg-[linear-gradient(135deg,#2e3127_0%,#171917_55%,#0e0f0c_100%)] px-4 py-2.5 text-white shadow-[0_10px_28px_rgba(23,25,23,0.22)] sm:px-6">
+        <div className="absolute -right-10 -top-16 -z-10 size-36 rounded-full border-[24px] border-[#c9f568]/10" />
+        <h1 className="min-w-0 truncate font-display text-xl font-bold tracking-[-0.03em]">
+          Agentes <span className="text-sm font-bold text-white/60">· {userVault.active?.name ?? "Gabriel"}</span>
+        </h1>
+        <div className="flex shrink-0 gap-1.5">
+          <button type="button" onClick={admin.refresh} aria-label="Actualizar" title="Actualizar" className={headerButtonClass}>
+            <RefreshCw aria-hidden="true" className={`size-4 ${admin.overview.loading ? "animate-spin" : ""}`} /> <span className="hidden sm:inline">Actualizar</span>
+          </button>
+          <button type="button" onClick={onSwitchUser} aria-label="Cambiar de usuario" title="Cambiar de usuario" className={headerButtonClass}>
+            <Users aria-hidden="true" className="size-4" /> <span className="hidden md:inline">Cambiar de usuario</span>
+          </button>
+          <button type="button" onClick={userVault.lock} aria-label="Bloquear" title="Bloquear" className={headerButtonClass}>
+            <Lock aria-hidden="true" className="size-4" /> <span className="hidden md:inline">Bloquear</span>
+          </button>
         </div>
       </header>
 
