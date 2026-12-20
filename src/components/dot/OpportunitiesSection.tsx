@@ -3,6 +3,7 @@ import { ExternalLink, Plus, Save } from "lucide-react";
 import { useDotForm } from "@/hooks/useDotForm";
 import type { DotWorkspace } from "@/hooks/useDotWorkspace";
 import { createOpportunity, updateOpportunity } from "@/lib/dot-api";
+import { engagementLabel } from "@/lib/agents/engagements";
 import { formatCents, formatDateTime, formatDay, isHttpLink, parseEurosToCents } from "@/lib/dot/format";
 import {
   Badge, cardClass, Disclosure, EmptyState, Field, FormFeedback, inputClass, optionsFrom, primaryButtonClass, secondaryButtonClass, Section, Select, textareaClass,
@@ -19,7 +20,23 @@ const STATUS_TONE: Record<OpportunityStatus, "neutral" | "accent" | "success" | 
   detected: "neutral", analyzed: "neutral", contacted: "accent", negotiating: "warning", converted: "success", discarded: "danger",
 };
 
-function CreateOpportunityForm({ workspace }: { workspace: DotWorkspace }) {
+const EXTENSION_HINT = "Solo si es un trabajo adicional del mismo encargo: suma con él para el límite de aprobación. Después solo Gabriel puede cambiar o quitar el vínculo.";
+const INDEPENDENT_OPTION = { value: "", label: "No, es un encargo independiente" };
+
+/** Orders an opportunity can extend: those that are not an extension themselves (links are flat). */
+const rootOpportunities = (opportunities: Opportunity[], exceptId?: string) =>
+  opportunities.filter((item) => !item.parentOpportunityId && item.id !== exceptId);
+
+const parentOptions = (roots: Opportunity[]) => [INDEPENDENT_OPTION, ...roots.map((item) => ({ value: item.id, label: engagementLabel(item) }))];
+
+/** «Ampliación de …» badge naming the root order; nothing for an independent order. */
+function ExtensionBadge({ opportunity, opportunities }: { opportunity: Opportunity; opportunities: Opportunity[] }) {
+  if (!opportunity.parentOpportunityId) return null;
+  const parent = opportunities.find((item) => item.id === opportunity.parentOpportunityId);
+  return <Badge tone="accent">Ampliación de {parent ? engagementLabel(parent) : "otro encargo"}</Badge>;
+}
+
+function CreateOpportunityForm({ workspace, opportunities }: { workspace: DotWorkspace; opportunities: Opportunity[] }) {
   const form = useDotForm();
   const [clientAlias, setClientAlias] = useState("");
   const [origin, setOrigin] = useState<OpportunityOrigin>("found");
@@ -33,6 +50,10 @@ function CreateOpportunityForm({ workspace }: { workspace: DotWorkspace }) {
   const [status, setStatus] = useState<EditableStatus>("detected");
   const [nextFollowUp, setNextFollowUp] = useState("");
   const [notes, setNotes] = useState("");
+  const [chosenParent, setParentId] = useState("");
+  const roots = rootOpportunities(opportunities);
+  // The list reloads after each write: the choice always points to a visible option.
+  const parentId = roots.some((item) => item.id === chosenParent) ? chosenParent : "";
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -43,12 +64,13 @@ function CreateOpportunityForm({ workspace }: { workspace: DotWorkspace }) {
       (id) => workspace.run(() => createOpportunity({
         id, clientAlias: clientAlias.trim(), origin, channel, url: url.trim(), service, description, estimatedCents,
         difficulty, priority, status, notes, nextFollowUp: nextFollowUp || null,
+        ...(parentId ? { parentOpportunityId: parentId } : {}),
       }), `Oportunidad «${clientAlias.trim()}» registrada.`),
       `Oportunidad «${clientAlias.trim()}» registrada.`,
     );
     if (result.ok) {
       setClientAlias(""); setChannel(""); setUrl(""); setService(""); setDescription(""); setEstimated(""); setNotes(""); setNextFollowUp("");
-      setStatus("detected");
+      setStatus("detected"); setParentId("");
     }
   }
 
@@ -86,6 +108,9 @@ function CreateOpportunityForm({ workspace }: { workspace: DotWorkspace }) {
         <Field id="oportunidad-nueva-seguimiento" label="Próximo seguimiento (opcional)">
           <input id="oportunidad-nueva-seguimiento" type="date" value={nextFollowUp} onChange={(event) => setNextFollowUp(event.target.value)} className={inputClass} />
         </Field>
+        <Field id="oportunidad-nueva-ampliacion" label="Es ampliación de (opcional)" hint={EXTENSION_HINT}>
+          <Select id="oportunidad-nueva-ampliacion" value={parentId} onChange={setParentId} options={parentOptions(roots)} />
+        </Field>
       </div>
       <Field id="oportunidad-nueva-descripcion" label="Descripción">
         <textarea id="oportunidad-nueva-descripcion" value={description} onChange={(event) => setDescription(event.target.value)} maxLength={4000} className={textareaClass} />
@@ -101,7 +126,7 @@ function CreateOpportunityForm({ workspace }: { workspace: DotWorkspace }) {
   );
 }
 
-function UpdateOpportunityForm({ opportunity, workspace }: { opportunity: Opportunity; workspace: DotWorkspace }) {
+function UpdateOpportunityForm({ opportunity, workspace, opportunities }: { opportunity: Opportunity; workspace: DotWorkspace; opportunities: Opportunity[] }) {
   const form = useDotForm();
   const prefix = `oportunidad-${opportunity.id}`;
   const converted = opportunity.status === "converted";
@@ -109,6 +134,13 @@ function UpdateOpportunityForm({ opportunity, workspace }: { opportunity: Opport
   const [priority, setPriority] = useState<Level>(opportunity.priority);
   const [nextFollowUp, setNextFollowUp] = useState(opportunity.nextFollowUp ?? "");
   const [notes, setNotes] = useState(opportunity.notes);
+  const currentParent = opportunity.parentOpportunityId ?? "";
+  const [parentId, setParentId] = useState(currentParent);
+  const extensionCount = opportunities.filter((item) => item.parentOpportunityId === opportunity.id).length;
+  // The current parent stays listed even if it is missing from the list, so the select never shows a wrong value.
+  const roots = rootOpportunities(opportunities, opportunity.id);
+  const options = parentOptions(roots);
+  if (currentParent && !roots.some((item) => item.id === currentParent)) options.push({ value: currentParent, label: "Otro encargo" });
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -119,6 +151,8 @@ function UpdateOpportunityForm({ opportunity, workspace }: { opportunity: Opport
       priority,
       nextFollowUp: nextFollowUp || null,
       notes,
+      // Sent only when changed: the server lets the agent link an independent order, and answers owner_only otherwise.
+      ...(parentId !== currentParent ? { parentOpportunityId: parentId || null } : {}),
     }), `Oportunidad «${opportunity.clientAlias}» actualizada.`), "Oportunidad actualizada.");
   }
 
@@ -144,6 +178,15 @@ function UpdateOpportunityForm({ opportunity, workspace }: { opportunity: Opport
       <Field id={`${prefix}-notas`} label="Notas">
         <textarea id={`${prefix}-notas`} value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={4000} className={textareaClass} />
       </Field>
+      {extensionCount > 0 ? (
+        <p id={`${prefix}-ampliaciones`} className="text-sm font-semibold text-[var(--muted-strong)]">
+          Encargo principal con {extensionCount} {extensionCount === 1 ? "ampliación" : "ampliaciones"}: suman con él para el límite de aprobación.
+        </p>
+      ) : (
+        <Field id={`${prefix}-ampliacion`} label="Es ampliación de" hint={EXTENSION_HINT}>
+          <Select id={`${prefix}-ampliacion`} value={parentId} onChange={setParentId} options={options} />
+        </Field>
+      )}
       <FormFeedback id={`${prefix}-actualizar`} error={form.error} success={form.success} />
       <button id={`${prefix}-guardar`} type="submit" disabled={form.pending} className={secondaryButtonClass}>
         <Save aria-hidden className="size-4" /> {form.pending ? "Guardando…" : "Guardar cambios de la oportunidad"}
@@ -163,7 +206,7 @@ export function OpportunitiesSection({ workspace, opportunities }: { workspace: 
 
   return (
     <Section id="oportunidades" title="Oportunidades y solicitudes recibidas" description="Registra cada oportunidad y mantén su estado: Detectada → Analizada → Contactada → En negociación → Convertida o Descartada.">
-      <CreateOpportunityForm workspace={workspace} />
+      <CreateOpportunityForm workspace={workspace} opportunities={opportunities} />
 
       <div role="search" aria-label="Filtrar oportunidades" className="grid gap-3 sm:grid-cols-2 lg:max-w-2xl">
         <Field id="oportunidades-filtro-estado" label="Filtrar por estado">
@@ -189,7 +232,10 @@ export function OpportunitiesSection({ workspace, opportunities }: { workspace: 
                     <h3 id={`oportunidad-${opportunity.id}-titulo`} className="text-lg font-extrabold text-[var(--ink)]">{opportunity.clientAlias}</h3>
                     <p className="text-sm font-semibold text-[var(--muted-strong)]">{opportunity.service || "Servicio sin indicar"}</p>
                   </div>
-                  <Badge tone={STATUS_TONE[opportunity.status]}>Estado: {OPPORTUNITY_STATUS_LABELS[opportunity.status]}</Badge>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <ExtensionBadge opportunity={opportunity} opportunities={opportunities} />
+                    <Badge tone={STATUS_TONE[opportunity.status]}>Estado: {OPPORTUNITY_STATUS_LABELS[opportunity.status]}</Badge>
+                  </div>
                 </header>
                 <p className="text-sm font-semibold text-[var(--muted-strong)]">
                   Estimado: <strong className="tabular-nums text-[var(--ink)]">{opportunity.estimatedCents === null ? "—" : formatCents(opportunity.estimatedCents)}</strong>
@@ -211,7 +257,7 @@ export function OpportunitiesSection({ workspace, opportunities }: { workspace: 
                     </a>
                   )}
                 </Disclosure>
-                <UpdateOpportunityForm opportunity={opportunity} workspace={workspace} />
+                <UpdateOpportunityForm opportunity={opportunity} workspace={workspace} opportunities={opportunities} />
               </article>
             </li>
           ))}

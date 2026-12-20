@@ -22,6 +22,7 @@ import {
   type AccessReport,
   type AccessResult,
 } from "@/lib/agents-admin-api";
+import { autonomyExplanation } from "@/lib/agents/engagements";
 import { bpsToInput, centsToInput, formatCents, formatDateTime, formatDay, parseEurosInput, parsePercentToBps } from "@/lib/agents-admin/format";
 import { AGENT_ACCESS_NOTE, AGENT_STATUS_LABELS, agentLabel, type AgentInstruction, type AgentSettings, type AgentStatus, type IntegrationState, type IntegrationStatus } from "@/types/agents";
 
@@ -133,7 +134,12 @@ function AgentSettingsSections({ agent, admin, showToast, integrations, permissi
       </Disclosure>
       <Disclosure summary="Preferencias comerciales" meta={agentLabel(agent)}>
         <ResourceView resource={settings} isEmpty={() => false} empty={null}>
-          {(data) => <CommercialNameForm key={`${agent.id}:${agent.commercialName}:${data.version}`} agent={agent} settings={data} admin={admin} showToast={showToast} />}
+          {(data) => (
+            <div className="space-y-5">
+              <CommercialNameForm key={`${agent.id}:${agent.commercialName}:${data.version}`} agent={agent} settings={data} admin={admin} showToast={showToast} />
+              <CommercialPrefsPanel key={agent.id} settings={data} admin={admin} showToast={showToast} />
+            </div>
+          )}
         </ResourceView>
       </Disclosure>
       <Disclosure summary="Integraciones">
@@ -190,6 +196,94 @@ function CommercialNameForm({ agent, settings, admin, showToast }: PanelProps & 
 }
 
 const COMMERCIAL_NAME_MAX = 40;
+const COMMERCIAL_TEXT_MAX = 2000;
+
+/**
+ * Keeps a version-conflict message visible across the reload: the form below remounts with the fresh settings
+ * (keyed by version), as the other settings forms do, so the message lives one level up.
+ */
+function CommercialPrefsPanel({ settings, admin, showToast }: PanelProps & { settings: AgentSettings }) {
+  const [conflict, setConflict] = useState("");
+  return (
+    <div className="space-y-3 border-t border-[var(--line)] pt-4">
+      {conflict && <ErrorState message={conflict} />}
+      <CommercialPrefsForm
+        key={`${settings.agentId}:${settings.version}`}
+        settings={settings}
+        admin={admin}
+        showToast={(message) => {
+          setConflict("");
+          showToast(message);
+        }}
+        onConflict={setConflict}
+      />
+    </div>
+  );
+}
+
+/** Commercial preferences (S12): what the agent follows below the approval limit. Goal and limit are shown read-only. */
+export function CommercialPrefsForm({ settings, admin, showToast, onConflict }: PanelProps & { settings: AgentSettings; onConflict: (message: string) => void }) {
+  const prefs = settings.commercialPrefs;
+  const [launchStrategy, setLaunchStrategy] = useState(prefs.launchStrategy);
+  const [pricingGuidelines, setPricingGuidelines] = useState(prefs.pricingGuidelines);
+  const [preferSmallQuickJobs, setPreferSmallQuickJobs] = useState(prefs.preferSmallQuickJobs);
+  const [freePricingNoMinimum, setFreePricingNoMinimum] = useState(prefs.freePricingNoMinimum);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const id = (name: string) => `commercial-${name}-${settings.agentId}`;
+
+  return (
+    <form
+      className="space-y-4"
+      aria-labelledby={id("prefs-title")}
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setSaving(true);
+        const commercialPrefs = { launchStrategy: launchStrategy.trim(), pricingGuidelines: pricingGuidelines.trim(), preferSmallQuickJobs, freePricingNoMinimum };
+        const result = await admin.run(() => updateSettings({ agentId: settings.agentId, expectedVersion: settings.version, commercialPrefs }));
+        setSaving(false);
+        if (result.ok) {
+          setError("");
+          showToast("Preferencias comerciales guardadas");
+        } else if (result.conflict) {
+          onConflict(result.error);
+        } else {
+          setError(result.error);
+        }
+      }}
+    >
+      <h3 id={id("prefs-title")} className="text-sm font-extrabold text-[var(--ink)]">Preferencias comerciales</h3>
+      <dl className="grid grid-cols-2 gap-3 text-sm">
+        <Info label="Objetivo económico">{formatCents(settings.goalCents)}</Info>
+        <Info label="Límite de aprobación">{formatCents(settings.approvalThresholdCents)}</Info>
+      </dl>
+      <p className="rounded-2xl bg-[var(--surface-muted)] p-3 text-sm text-[var(--ink)]">
+        <span className="font-extrabold">Regla de autonomía que ve el agente:</span> {autonomyExplanation(settings.approvalThresholdCents)}
+      </p>
+      <p className="text-xs text-[var(--muted-strong)]">El objetivo y el límite se cambian en «Objetivos y límites».</p>
+      <div>
+        <label htmlFor={id("strategy")} className={labelClass}>Estrategia comercial de lanzamiento</label>
+        <textarea id={id("strategy")} maxLength={COMMERCIAL_TEXT_MAX} rows={4} value={launchStrategy} onChange={(event) => setLaunchStrategy(event.target.value)} className={`${inputClass} min-h-28 py-3`} />
+      </div>
+      <div>
+        <label htmlFor={id("pricing")} className={labelClass}>Orientaciones de precios</label>
+        <textarea id={id("pricing")} maxLength={COMMERCIAL_TEXT_MAX} rows={4} value={pricingGuidelines} onChange={(event) => setPricingGuidelines(event.target.value)} className={`${inputClass} min-h-28 py-3`} />
+      </div>
+      <div className="space-y-2">
+        <label htmlFor={id("small")} className="flex min-h-10 items-start gap-2 text-sm font-bold text-[var(--ink)]">
+          <input id={id("small")} type="checkbox" checked={preferSmallQuickJobs} onChange={(event) => setPreferSmallQuickJobs(event.target.checked)} className="mt-0.5 size-4 shrink-0" />
+          Prefiere trabajos pequeños y rápidos
+        </label>
+        <label htmlFor={id("free")} className="flex min-h-10 items-start gap-2 text-sm font-bold text-[var(--ink)]">
+          <input id={id("free")} type="checkbox" checked={freePricingNoMinimum} onChange={(event) => setFreePricingNoMinimum(event.target.checked)} className="mt-0.5 size-4 shrink-0" />
+          Libertad para fijar precios sin mínimo obligatorio
+        </label>
+      </div>
+      <InlineError message={error} />
+      <button type="submit" disabled={saving} className={`${primaryButtonClass} w-full sm:w-auto`}>{saving ? "Guardando…" : "Guardar preferencias"}</button>
+    </form>
+  );
+}
 
 type PanelProps = Pick<AgentsViewProps, "admin" | "showToast">;
 

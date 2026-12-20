@@ -1,17 +1,19 @@
 import { useMemo, useState } from "react";
-import { CalendarClock, ChevronDown, Search, Target } from "lucide-react";
+import { CalendarClock, ChevronDown, Link2, Search, Target } from "lucide-react";
 import type { AgentsViewProps } from "@/components/agents/AgentsPage";
 import { ActivityFeed, Disclosure, SearchField } from "@/components/agents/compact";
-import { Badge, Details, EmptyState, ExternalUrl, FilterChips, opportunityTone, Panel, ResourceView, TextBlock } from "@/components/agents/ui";
+import { Badge, Details, EmptyState, ExternalUrl, FilterChips, InlineError, opportunityTone, Panel, ResourceView, smallButtonClass, TextBlock } from "@/components/agents/ui";
+import { labelClass, Select } from "@/components/finances/FinanceDialog";
 import { useAgentsResource } from "@/hooks/useAgentsAdmin";
-import { listActivity, listOpportunities } from "@/lib/agents-admin-api";
+import { listActivity, listOpportunities, setOpportunityParent } from "@/lib/agents-admin-api";
+import { engagementLabel } from "@/lib/agents/engagements";
 import { formatCents, formatDateTime, formatDay } from "@/lib/agents-admin/format";
 import { countBy, filterOpportunities } from "@/lib/agents-admin/filters";
 import { LEVEL_LABELS, OPPORTUNITY_ORIGIN_LABELS, OPPORTUNITY_STATUS_LABELS, OPPORTUNITY_STATUSES, type Opportunity, type OpportunityStatus } from "@/types/agents";
 
 type StatusFilter = OpportunityStatus | "all";
 
-export function OpportunitiesView({ admin, agentNames }: AgentsViewProps) {
+export function OpportunitiesView({ admin, agentNames, showToast }: AgentsViewProps) {
   const opportunities = useAgentsResource(admin.enabled, (signal) => listOpportunities({}, signal), `opportunities:${admin.revision}`, admin.handleError);
   const [status, setStatus] = useState<StatusFilter>("all");
   const [search, setSearch] = useState("");
@@ -41,7 +43,7 @@ export function OpportunitiesView({ admin, agentNames }: AgentsViewProps) {
           ? <EmptyState icon={Search} title="Ninguna oportunidad coincide con el filtro" />
           : (
             <ul className="divide-y divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)]">
-              {visible.map((item) => <OpportunityRow key={item.id} item={item} admin={admin} agentNames={agentNames} />)}
+              {visible.map((item) => <OpportunityRow key={item.id} item={item} opportunities={list} admin={admin} agentNames={agentNames} showToast={showToast} />)}
             </ul>
           )}
       </ResourceView>
@@ -49,9 +51,16 @@ export function OpportunitiesView({ admin, agentNames }: AgentsViewProps) {
   );
 }
 
-function OpportunityRow({ item, admin, agentNames }: { item: Opportunity } & Pick<AgentsViewProps, "admin" | "agentNames">) {
+/** Root order of an extension, looked up in the full list (not the filtered one). */
+const parentOf = (item: Opportunity, opportunities: Opportunity[]) =>
+  item.parentOpportunityId ? opportunities.find((candidate) => candidate.id === item.parentOpportunityId) : undefined;
+
+type RowProps = { item: Opportunity; opportunities: Opportunity[] } & Pick<AgentsViewProps, "admin" | "agentNames" | "showToast">;
+
+export function OpportunityRow({ item, opportunities, admin, agentNames, showToast }: RowProps) {
   const [open, setOpen] = useState(false);
   const detailId = `opportunity-${item.id}`;
+  const parent = parentOf(item, opportunities);
   const history = useAgentsResource(
     admin.enabled && open,
     (signal) => listActivity({ entityType: "opportunity", entityId: item.id }, signal),
@@ -72,6 +81,9 @@ function OpportunityRow({ item, admin, agentNames }: { item: Opportunity } & Pic
             <span className="flex flex-wrap items-center gap-1.5">
               {item.nextFollowUp && (
                 <span className="inline-flex items-center gap-1 font-bold"><CalendarClock aria-hidden="true" className="size-3.5" /> Seguimiento {formatDay(item.nextFollowUp)}</span>
+              )}
+              {item.parentOpportunityId && (
+                <Badge tone="info"><span className="max-w-[13rem] truncate sm:max-w-xs">Ampliación de {parent ? engagementLabel(parent) : "otro encargo"}</span></Badge>
               )}
               {item.priority === "high" && <Badge tone="danger">Prioridad alta</Badge>}
               <Badge tone={opportunityTone[item.status]}>{OPPORTUNITY_STATUS_LABELS[item.status]}</Badge>
@@ -97,6 +109,7 @@ function OpportunityRow({ item, admin, agentNames }: { item: Opportunity } & Pic
           />
           {item.description && <TextBlock title="Descripción" text={item.description} />}
           {item.notes && <TextBlock title="Notas" text={item.notes} />}
+          <ExtensionLinkControl key={`${item.id}:${item.version}`} item={item} opportunities={opportunities} admin={admin} showToast={showToast} />
           <Disclosure summary="Historial de acciones" meta={history.data ? history.data.length : undefined}>
             <ResourceView resource={history} isEmpty={(list) => list.length === 0} empty={<p className="text-sm text-[var(--muted-strong)]">Sin acciones registradas.</p>}>
               {(list) => <ActivityFeed entries={list} agentNames={agentNames} grouped={false} />}
@@ -113,5 +126,63 @@ function OpportunityRow({ item, admin, agentNames }: { item: Opportunity } & Pic
         </div>
       )}
     </li>
+  );
+}
+
+/**
+ * Owner-only control to mark the opportunity as an extension of another root order of the same agent, or to unlink it.
+ * The server validates the link again, stores the root and rejects stale versions.
+ */
+export function ExtensionLinkControl({ item, opportunities, admin, showToast }: Omit<RowProps, "agentNames">) {
+  const current = item.parentOpportunityId ?? "";
+  const [parentId, setParentId] = useState(current);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const extensions = opportunities.filter((candidate) => candidate.parentOpportunityId === item.id).length;
+  const roots = opportunities.filter((candidate) => candidate.agentId === item.agentId && candidate.id !== item.id && !candidate.parentOpportunityId);
+  const selectId = `opportunity-parent-${item.id}`;
+
+  const save = async (next: string) => {
+    setSaving(true);
+    const result = await admin.run(() => setOpportunityParent({ id: item.id, expectedVersion: item.version, parentOpportunityId: next || null }));
+    setSaving(false);
+    if (result.ok) {
+      setError("");
+      showToast(next ? "Registrada como ampliación" : "Ahora es un encargo independiente");
+    } else {
+      setError(result.error);
+    }
+  };
+
+  return (
+    <section aria-labelledby={`${selectId}-title`} className="space-y-2 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-3">
+      <h3 id={`${selectId}-title`} className="flex items-center gap-2 text-sm font-extrabold text-[var(--ink)]"><Link2 aria-hidden="true" className="size-4" /> Encargo</h3>
+      <p className="text-xs text-[var(--muted-strong)]">Las ampliaciones suman con su encargo para el límite de aprobación.</p>
+      {extensions > 0 ? (
+        <p className="text-sm font-bold text-[var(--ink)]">Tiene {extensions} {extensions === 1 ? "ampliación" : "ampliaciones"}: es el encargo principal y no puede ser ampliación de otro.</p>
+      ) : (
+        <form
+          className="flex flex-col gap-2 sm:flex-row sm:items-end"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save(parentId);
+          }}
+        >
+          <div className="min-w-0 flex-1">
+            <label htmlFor={selectId} className={labelClass}>Es ampliación de</label>
+            <Select id={selectId} value={parentId} onChange={(event) => setParentId(event.target.value)} disabled={saving}>
+              <option value="">Encargo independiente</option>
+              {roots.map((root) => <option key={root.id} value={root.id}>{engagementLabel(root)}</option>)}
+              {current && !roots.some((root) => root.id === current) && <option value={current}>Otro encargo</option>}
+            </Select>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" disabled={saving || parentId === current} className={smallButtonClass}>{saving ? "Guardando…" : "Guardar vínculo"}</button>
+            {current && <button type="button" disabled={saving} onClick={() => void save("")} className={smallButtonClass}>Quitar vínculo</button>}
+          </div>
+        </form>
+      )}
+      <InlineError message={error} />
+    </section>
   );
 }

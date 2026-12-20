@@ -1,6 +1,7 @@
 import { ShieldCheck, ShieldX } from "lucide-react";
 import { Badge, Callout, cardClass, Disclosure, EmptyState, Progress, Section } from "@/components/dot/ui";
 import { EnvironmentRules } from "@/components/dot/EnvironmentRules";
+import { autonomyExplanation } from "@/lib/agents/engagements";
 import { formatCents, formatDateTime } from "@/lib/dot/format";
 import type { DotMe } from "@/lib/dot-api";
 import { SIMULATED_LABEL } from "@/types/agents";
@@ -12,6 +13,37 @@ function Stat({ id, label, value, note }: { id: string; label: string; value: st
       <dd id={id} className="text-lg font-extrabold tabular-nums text-[var(--ink)]">{value}</dd>
       {note && <dd className="text-xs font-semibold text-[var(--muted-strong)]">{note}</dd>}
     </div>
+  );
+}
+
+const yesNo = (value: boolean) => (value ? "Sí" : "No");
+
+/** Gabriel's commercial preferences: operative instructions for the agent below the approval limit (read-only). */
+function CommercialPreferences({ commercial }: { commercial: DotMe["mission"]["commercial"] }) {
+  return (
+    <Disclosure id="dot-preferencias-comerciales" summary="Preferencias comerciales de Gabriel">
+      {commercial ? (
+        <>
+          <dl className="space-y-2 text-sm">
+            <div>
+              <dt className="font-extrabold text-[var(--ink)]">Estrategia comercial de lanzamiento</dt>
+              <dd id="dot-preferencia-estrategia" className="whitespace-pre-wrap font-semibold text-[var(--ink)]">{commercial.launchStrategy || "Sin indicar."}</dd>
+            </div>
+            <div>
+              <dt className="font-extrabold text-[var(--ink)]">Orientaciones de precios</dt>
+              <dd id="dot-preferencia-precios" className="whitespace-pre-wrap font-semibold text-[var(--ink)]">{commercial.pricingGuidelines || "Sin indicar."}</dd>
+            </div>
+          </dl>
+          <ul className="list-disc space-y-1 pl-5 text-sm font-semibold text-[var(--ink)]">
+            <li id="dot-preferencia-pequenos">Prefiere trabajos pequeños y rápidos: {yesNo(commercial.preferSmallQuickJobs)}</li>
+            <li id="dot-preferencia-libertad">Libertad para fijar precios sin mínimo obligatorio: {yesNo(commercial.freePricingNoMinimum)}</li>
+          </ul>
+          <p className="text-xs font-semibold text-[var(--muted-strong)]">Solo lectura: las fija Gabriel. El límite de aprobación se aplica siempre.</p>
+        </>
+      ) : (
+        <EmptyState id="dot-preferencias-vacio">Gabriel todavía no ha indicado preferencias comerciales.</EmptyState>
+      )}
+    </Disclosure>
   );
 }
 
@@ -36,6 +68,9 @@ export function MissionSection({ me }: { me: DotMe }) {
           <Stat id="dot-trabajos-en-curso" label="Trabajos en curso" value={String(metrics.jobsInProgress)} />
           <Stat id="dot-limite-aprobacion" label="Límite de aprobación" value={formatCents(mission.approvalThresholdCents)} note="Solo lectura: lo fija Gabriel" />
         </dl>
+        <p id="dot-autonomia" className="rounded-2xl border border-[var(--line)] px-3 py-2 text-sm font-semibold text-[var(--ink)]">
+          <strong className="font-extrabold">Tu autonomía:</strong> {mission.autonomy ?? autonomyExplanation(mission.approvalThresholdCents)}
+        </p>
         <Progress id="dot-objetivo-progreso" label={`Progreso hacia el objetivo de ${formatCents(mission.goalCents)}`} value={metrics.progressPercent ?? 0} />
         <p id="dot-pendientes" className="text-sm font-bold text-[var(--muted-strong)]">
           Aprobaciones pendientes de Gabriel: {pending.approvals} · Intervenciones abiertas: {pending.interventions}
@@ -54,6 +89,8 @@ export function MissionSection({ me }: { me: DotMe }) {
           </dl>
         </Disclosure>
       </div>
+
+      <CommercialPreferences commercial={mission.commercial} />
 
       <section aria-labelledby="instrucciones-titulo" className={cardClass}>
         <h3 id="instrucciones-titulo" className="text-lg font-extrabold text-[var(--ink)]">Instrucciones de Gabriel</h3>

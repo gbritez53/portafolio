@@ -39,7 +39,7 @@ export function QuoteEditor({ workspace, opportunities, quotes, thresholdCents, 
   const discountCents = discount.trim() ? parseEurosToCents(discount) : 0;
   const totals = previewTotals(parsed.items, discountCents ?? 0);
   const approval = opportunityId
-    ? approvalPreview({ quoteId: quote?.id ?? "nuevo", opportunityId, totalCents: totals.totalCents, quotes, thresholdCents })
+    ? approvalPreview({ quoteId: quote?.id ?? "nuevo", opportunityId, totalCents: totals.totalCents, quotes, thresholdCents, opportunities })
     : null;
 
   const updateDraft = (index: number, patch: Partial<ItemDraft>) =>
@@ -144,11 +144,16 @@ export function QuoteEditor({ workspace, opportunities, quotes, thresholdCents, 
       <section id={`${prefix}-vista-previa`} aria-label="Vista previa local del total" className="rounded-2xl border border-dashed border-[var(--line)] bg-[var(--surface-soft)] p-3 text-sm font-semibold">
         <p className="font-extrabold">Vista previa local (el servidor calcula el total definitivo al guardar)</p>
         <p>Subtotal: {formatCents(totals.subtotalCents)} · Descuento: {formatCents(discountCents ?? 0)} · Total: <strong>{formatCents(totals.totalCents)}</strong></p>
+        {approval && (
+          <p id={`${prefix}-acumulado`}>
+            Total acumulado del encargo (con sus ampliaciones): <strong>{formatCents(approval.cumulativeCents)}</strong> · Límite de aprobación: {formatCents(thresholdCents)}
+          </p>
+        )}
         {parsed.errors.length > 0 && <p className="text-[var(--danger-text)]">Hay líneas incompletas: no cuentan en la vista previa.</p>}
       </section>
       {approval?.required && (
         <Callout id={`${prefix}-aviso-aprobacion`} tone="warning" title="Necesitará la aprobación de Gabriel">
-          El total acumulado de este trabajo sería {formatCents(approval.cumulativeCents)}, igual o superior al límite de {formatCents(thresholdCents)}.
+          El total acumulado de este encargo (con sus ampliaciones) sería {formatCents(approval.cumulativeCents)}, igual o superior al límite de {formatCents(thresholdCents)}.
           No podrás registrar el envío ni la aceptación hasta que Gabriel apruebe esta revisión.
         </Callout>
       )}
