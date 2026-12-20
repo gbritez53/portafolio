@@ -1,8 +1,12 @@
 ---
 import Layout from "@/layouts/Layout.astro";
 import { Dashboard } from "@/components/Dashboard";
+import { currentEnvironment } from "@/lib/server/environment";
+
+// Rendered by the server for this deployment: the panel never guesses its environment in the browser.
+const environment = currentEnvironment().name;
 ---
 
 <Layout title="Panel de clientes">
-  <Dashboard client:only="react" />
+  <Dashboard client:only="react" environment={environment} />
 </Layout>

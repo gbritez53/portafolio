@@ -10,6 +10,7 @@ import { OpportunitiesSection } from "@/components/dot/OpportunitiesSection";
 import { OrdersSection } from "@/components/dot/OrdersSection";
 import { QuotesSection } from "@/components/dot/QuotesSection";
 import { FormFeedback, secondaryButtonClass } from "@/components/dot/ui";
+import { EnvironmentIndicator } from "@/components/environment/EnvironmentIndicator";
 import { AGENT_STATUS_LABELS } from "@/types/agents";
 
 const NAV = [
@@ -23,7 +24,7 @@ const NAV = [
 ];
 
 /** Espacio de trabajo de Dot: una sola pagina con secciones ancladas y un aviso global visible. */
-export function DotWorkspaceView({ session }: { session: DotSession }) {
+export function DotWorkspaceView({ session, environment }: { session: DotSession; environment?: string }) {
   const workspace = useDotWorkspace(session.expire);
   const { data, notice } = workspace;
   const [logoutError, setLogoutError] = useState("");
@@ -50,6 +51,7 @@ export function DotWorkspaceView({ session }: { session: DotSession }) {
             </h1>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <EnvironmentIndicator environment={environment} />
             <button id="dot-recargar" type="button" onClick={() => void workspace.reload()} disabled={workspace.loading} className={secondaryButtonClass}>
               <RefreshCw aria-hidden className={`size-4 ${workspace.loading ? "animate-spin" : ""}`} /> {workspace.loading ? "Cargando…" : "Recargar datos"}
             </button>

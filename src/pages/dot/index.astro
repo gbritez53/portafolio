@@ -2,8 +2,12 @@
 // Espacio de trabajo de Dot: frontera de autenticacion propia (/api/agent/*), independiente del panel.
 import DotLayout from "@/components/dot/DotLayout.astro";
 import { DotApp } from "@/components/dot/DotApp";
+import { currentEnvironment } from "@/lib/server/environment";
+
+// Rendered by the server for this deployment: the workspace never guesses its environment in the browser.
+const environment = currentEnvironment().name;
 ---
 
 <DotLayout title="Espacio de trabajo de Dot — Diseño Creativo">
-  <DotApp client:only="react" />
+  <DotApp client:only="react" environment={environment} />
 </DotLayout>

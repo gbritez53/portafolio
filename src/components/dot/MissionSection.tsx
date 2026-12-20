@@ -1,5 +1,6 @@
 import { ShieldCheck, ShieldX } from "lucide-react";
 import { Badge, Callout, cardClass, EmptyState, Progress, Section } from "@/components/dot/ui";
+import { EnvironmentRules } from "@/components/dot/EnvironmentRules";
 import { formatCents, formatDateTime } from "@/lib/dot/format";
 import type { DotMe } from "@/lib/dot-api";
 import { SIMULATED_LABEL } from "@/types/agents";
@@ -21,6 +22,8 @@ export function MissionSection({ me }: { me: DotMe }) {
 
   return (
     <Section id="mision" title="Mi misión y objetivos" description="Datos calculados por el servidor. El progreso solo cuenta cobros reales confirmados, descontando devoluciones.">
+      <EnvironmentRules environment={me.environment} />
+
       <Callout id="dot-aviso-limites" tone="accent" title="Qué hace y qué no hace este espacio">
         Aquí solo se registra lo que haces fuera del sistema. Esta web no envía correos, no contacta con clientes, no cobra pagos ni ejecuta trabajos.
         Los cobros solo los confirma Gabriel o el servidor; tú no puedes confirmarlos.

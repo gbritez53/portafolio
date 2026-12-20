@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { EnvironmentIndicator } from "@/components/environment/EnvironmentIndicator";
 import { LockKeyhole } from "lucide-react";
 import { AgentsPage } from "@/components/agents/AgentsPage";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -22,7 +23,7 @@ const sectionTitles: Record<AppSection, string> = {
   agents: "Agentes · Panel",
 };
 
-export function Dashboard() {
+export function Dashboard({ environment }: { environment?: string }) {
   const panel = usePanelSession();
 
   useEffect(() => {
@@ -32,15 +33,18 @@ export function Dashboard() {
   if (panel.status !== "unlocked") {
     return (
       <main className="mx-auto flex min-h-screen w-full max-w-[720px] items-center px-4 py-6 sm:px-6">
-        <div className="w-full"><PanelLogin status={panel.status} error={panel.error} onSetup={panel.setup} onUnlock={panel.unlock} /></div>
+        <div className="w-full space-y-3">
+          <EnvironmentIndicator environment={environment} />
+          <PanelLogin status={panel.status} error={panel.error} onSetup={panel.setup} onUnlock={panel.unlock} />
+        </div>
       </main>
     );
   }
 
-  return <UnlockedDashboard onLock={panel.lock} />;
+  return <UnlockedDashboard onLock={panel.lock} environment={environment} />;
 }
 
-function UnlockedDashboard({ onLock }: { onLock: PanelSession["lock"] }) {
+export function UnlockedDashboard({ onLock, environment }: { onLock: PanelSession["lock"]; environment?: string }) {
   const [activeSection, setActiveSection] = useState<AppSection>("clients");
   // Una sola boveda para todo el panel: la usan Clientes, Contraseñas, Gastos, Autónomo y Agentes.
   const userVault = useUserVault();
@@ -52,8 +56,11 @@ function UnlockedDashboard({ onLock }: { onLock: PanelSession["lock"] }) {
   return (
     <main className="mx-auto min-h-screen w-full max-w-[1180px] px-4 py-4 sm:px-6 sm:py-7 lg:px-8 lg:py-10">
       <div className="space-y-4 sm:space-y-5">
-        <div className="flex items-center justify-between gap-3">
-          <BrandLogo />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <BrandLogo />
+            <EnvironmentIndicator environment={environment} />
+          </div>
           <div className="flex items-center gap-2">
             <span className="hidden items-center gap-1.5 text-xs text-[var(--muted)] sm:flex"><LockKeyhole className="size-3.5" aria-hidden="true" /> Acceso privado</span>
             <ThemeToggle />

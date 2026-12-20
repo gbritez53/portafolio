@@ -1,7 +1,7 @@
 // Cliente del espacio /dot (API /api/agent/*). La sesion es solo la cookie HttpOnly del agente:
 // aqui no se guarda ningun token, codigo de invitacion ni frase de acceso.
 import type {
-  AgentActivity, AgentCheckout, AgentInstruction, AgentIntervention, AgentMetrics, AgentStatus, Deliverable, InterventionUrgency, Level,
+  AgentActivity, AgentCheckout, AgentEnvironment, AgentInstruction, AgentIntervention, AgentMetrics, AgentStatus, Deliverable, InterventionUrgency, Level,
   Opportunity, OpportunityOrigin, OpportunityStatus, Order, Quote, QuoteItem,
 } from "@/types/agents";
 
@@ -75,6 +75,8 @@ export interface DotMe {
   metrics: AgentMetrics;
   pending: { approvals: number; interventions: number };
   permissions: { allowed: string[]; denied: string[] };
+  /** Decided by the server for this deployment (S4). */
+  environment: AgentEnvironment;
 }
 
 export const getMe = () => request<DotMe>("/me");

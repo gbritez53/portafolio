@@ -2,12 +2,13 @@ import { useState, type FormEvent } from "react";
 import { KeyRound, LogIn, Ticket } from "lucide-react";
 import { accessErrorMessage, type DotSession } from "@/hooks/useDotSession";
 import { cardClass, Field, FormFeedback, inputClass, primaryButtonClass } from "@/components/dot/ui";
+import { EnvironmentIndicator } from "@/components/environment/EnvironmentIndicator";
 
 const PASSPHRASE_MIN = 16;
 const PASSPHRASE_MAX = 256;
 
 /** Acceso de Dot: canjear la invitacion de un solo uso (primera vez) e iniciar sesion con identificador + frase. */
-export function DotAccess({ session }: { session: DotSession }) {
+export function DotAccess({ session, environment }: { session: DotSession; environment?: string }) {
   const [handle, setHandle] = useState("dot");
   const [passphrase, setPassphrase] = useState("");
   const [loginPending, setLoginPending] = useState(false);
@@ -64,6 +65,7 @@ export function DotAccess({ session }: { session: DotSession }) {
   return (
     <main id="dot-acceso" className="mx-auto grid min-h-screen w-full max-w-5xl content-center gap-6 px-4 py-10">
       <header>
+        <EnvironmentIndicator environment={environment} className="mb-3" />
         <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--muted-strong)]">Diseño Creativo · Espacio de trabajo</p>
         <h1 className="mt-1 font-[var(--font-display)] text-3xl font-bold tracking-tight text-[var(--ink)] sm:text-4xl">Acceso de Dot</h1>
         <p className="mt-2 max-w-2xl text-sm font-semibold text-[var(--muted-strong)]">
