@@ -11,6 +11,12 @@
 
 «Registrar envío manual» sirve para dejar constancia de un contacto por otro canal. En pruebas, registra únicamente contactos ficticios.
 
+## Comprobar la aprobación acumulada
+
+En Administración → Agentes → Configuración, comprueba el nombre comercial de Vera y el límite de aprobación. Con un límite de 100 €, usa un encargo ficticio con un presupuesto de 89 € ya enviado.
+
+Al crear la segunda oportunidad en `/dot`, elige el encargo original en «Es ampliación de» **antes de presupuestar**. Una ampliación de 15 € eleva el total a 104 €. El envío queda bloqueado hasta la aprobación de Gabriel. Un trabajo independiente del mismo cliente se evalúa por separado. Vincular una ampliación después de enviar el presupuesto no solicita aprobación retroactiva.
+
 ## Estados
 
 Los dos paneles muestran el mismo estado (`src/lib/agents/quote-send-state.ts`), calculado con la revisión actual:
