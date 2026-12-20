@@ -1,4 +1,6 @@
 import { createClient, type Client } from "@libsql/client";
+import { evaluateTursoConfig } from "@/lib/turso-config";
+import { currentEnvironment } from "@/lib/server/environment";
 
 let database: Client | undefined;
 let schemaPromise: Promise<void> | undefined;
@@ -13,12 +15,11 @@ export class TursoConfigurationError extends Error {
 function getClient(): Client {
   if (database) return database;
 
-  const url = import.meta.env.TURSO_DATABASE_URL;
-  const authToken = import.meta.env.TURSO_AUTH_TOKEN;
+  // A remote database always needs its token; only a local file (never in Production) may go without one.
+  const connection = evaluateTursoConfig(import.meta.env.TURSO_DATABASE_URL, import.meta.env.TURSO_AUTH_TOKEN, currentEnvironment());
+  if (!connection) throw new TursoConfigurationError();
 
-  if (!url || !authToken) throw new TursoConfigurationError();
-
-  database = createClient({ url, authToken });
+  database = createClient(connection);
   return database;
 }
 

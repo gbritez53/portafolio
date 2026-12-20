@@ -13,6 +13,8 @@ TURSO_DATABASE_URL=file:local-agents.db
 TURSO_AUTH_TOKEN=
 ```
 
+El token puede quedar vacío porque un archivo local no tiene servidor contra el que autenticarse. Una base remota (`libsql://...`) sigue exigiendo `TURSO_AUTH_TOKEN`, y en Production solo se acepta una base remota.
+
 Las tablas se crean solas al arrancar. Para empezar de cero, borra el archivo `local-agents.db`.
 
 ## 1. Obtener las claves de prueba
