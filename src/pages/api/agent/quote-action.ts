@@ -7,34 +7,15 @@ import { checkQuoteAction, type ClientOutcome, type QuoteAction } from "@/lib/ag
 import {
   databaseFailure, failCode, isEnum, isUuid, isVersion, noAgent, notFound, nowIso, optionalText, optionalUrl, requiredText, versionConflict,
 } from "@/lib/server/agents/api";
-import { ACTIVITY_EXISTS, activityStatement, type ActivityInput } from "@/lib/server/agents/activity";
+import { activityStatement, type ActivityInput } from "@/lib/server/agents/activity";
 import { loadQuotes } from "@/lib/server/agents/queries";
-import { agentNames, quoteDocumentContent, quoteDocumentStatement } from "@/lib/server/agents/quote-pdf";
-import { currentEnvironment } from "@/lib/server/environment";
-import { DEFAULT_APPROVAL_THRESHOLD_CENTS, QUOTE_STATUS_LABELS } from "@/types/agents";
+import { APPROVAL_GUARD, moveOpportunityStatement, prepareQuoteSend, quoteUpdateStatement } from "@/lib/server/agents/quote-send";
+import { QUOTE_STATUS_LABELS } from "@/types/agents";
 
 export const prerender = false;
 
 const ACTIONS: QuoteAction[] = ["request_approval", "send", "client_response", "accept", "cancel"];
 const OUTCOMES: ClientOutcome[] = ["negotiating", "declined"];
-
-/** Encargo (oportunidad principal) de una oportunidad: su padre si es una ampliacion; si no, ella misma (como engagementRootId). */
-const ROOT_OF = (quote: string) =>
-  `COALESCE((SELECT COALESCE(o.parent_opportunity_id, o.id) FROM agent_opportunities o WHERE o.id = ${quote}.opportunity_id), ${quote}.opportunity_id)`;
-
-/**
- * Regla de aprobacion repetida en SQL para que el envio y la aceptacion sean atomicos: aunque otro presupuesto
- * del mismo encargo (principal + ampliaciones) se cree o se vincule a la vez, el UPDATE no se aplica si el acumulado
- * alcanza el limite sin aprobacion vigente. Los vinculos se leen en el mismo UPDATE (los actuales).
- */
-const APPROVAL_GUARD = `AND (
-    agent_quotes.total_cents + (SELECT COALESCE(SUM(s.total_cents), 0) FROM agent_quotes s
-      WHERE ${ROOT_OF("s")} = ${ROOT_OF("agent_quotes")} AND s.agent_id = agent_quotes.agent_id
-        AND s.id != agent_quotes.id AND s.status NOT IN ('rejected', 'cancelled'))
-      < COALESCE((SELECT approval_threshold_cents FROM agent_settings WHERE agent_id = agent_quotes.agent_id), ${DEFAULT_APPROVAL_THRESHOLD_CENTS})
-    OR (SELECT a.decision FROM agent_quote_approvals a WHERE a.quote_id = agent_quotes.id AND a.revision = agent_quotes.revision
-      ORDER BY a.created_at DESC, a.rowid DESC LIMIT 1) = 'approved'
-  )`;
 
 /**
  * Acciones del agente sobre un presupuesto: solicitar aprobacion, registrar envio (contacto), registrar la respuesta
@@ -90,11 +71,8 @@ export const POST: APIRoute = async ({ locals, request }) => {
     let guard = "";
     // Efecto en la oportunidad: solo si el comando principal se aplico (dejo su fila de actividad).
     const sideEffects: Array<(activityId: string) => InStatement> = [];
-    const moveOpportunity = (status: string, from: string[]) => sideEffects.push((activityId) => ({
-      sql: `UPDATE agent_opportunities SET status = ?, updated_at = ?, version = version + 1
-        WHERE id = ? AND agent_id = ? AND status IN (${from.map(() => "?").join(", ")}) AND ${ACTIVITY_EXISTS}`,
-      args: [status, now, quote.opportunityId, agentId, ...from, activityId],
-    }));
+    const moveOpportunity = (status: string, from: string[]) =>
+      sideEffects.push((activityId) => moveOpportunityStatement({ opportunityId: quote.opportunityId, agentId, now, status, from }, activityId));
 
     switch (action) {
       case "request_approval":
@@ -104,15 +82,13 @@ export const POST: APIRoute = async ({ locals, request }) => {
       case "send":
         entry.action = "quote.sent";
         entry.summary += `${channel ? ` · canal: ${channel}` : ""}${note ? ` · ${note}` : ""}`;
-        sets.push("sent_at = ?");
-        args.push(now);
-        guard = APPROVAL_GUARD;
-        moveOpportunity("contacted", ["detected", "analyzed"]);
         {
-          // Freeze the printable document of the sent revision (kept if it was already frozen): only if the send applied.
-          const content = quoteDocumentContent(quote, await agentNames(agentId), now);
-          const environment = currentEnvironment().name;
-          sideEffects.push((activityId) => quoteDocumentStatement({ quoteId: quote.id, agentId, content, environment }, { sql: ACTIVITY_EXISTS, args: [activityId] }));
+          // Shared with the e-mail send: sent_at, approval guard, opportunity -> contacted, frozen document.
+          const send = await prepareQuoteSend(quote, agentId, now);
+          sets.push(...send.sets);
+          args.push(...send.args);
+          guard = send.guard;
+          sideEffects.push(...send.sideEffects);
         }
         break;
       case "client_response":
@@ -143,7 +119,7 @@ export const POST: APIRoute = async ({ locals, request }) => {
     const activity = activityStatement(entry, { onlyIfChanged: true });
     const database = await getTurso();
     const results = await database.batch([
-      { sql: `UPDATE agent_quotes SET ${sets.join(", ")} WHERE id = ? AND agent_id = ? AND version = ? ${guard}`, args: [...args, quote.id, agentId, quote.version] },
+      quoteUpdateStatement(quote, agentId, sets, args, guard),
       activity.statement,
       ...sideEffects.map((effect) => effect(activity.id)),
     ], "write");

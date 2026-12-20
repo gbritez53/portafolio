@@ -171,7 +171,7 @@ describe("Stripe integration status", () => {
     const response = await asOwner(owner.integrations.GET);
     const byId = Object.fromEntries(response.body.integrations.map((item: Item) => [item.id, item]));
     expect(Object.keys(byId)).toEqual(["simulated_payments", "stripe", "email", "contact_form", "file_storage"]);
-    expect(byId.email).toMatchObject({ status: "not_configured", statusLabel: "No configurado" });
+    expect(byId.email).toMatchObject({ status: "local_only", statusLabel: "Simulado (Preview)" });
     expect(byId.contact_form).toMatchObject({ status: "not_connected", statusLabel: "No conectado" });
     expect(byId.simulated_payments.status).toBe("local_only");
     expect(byId.file_storage).toMatchObject({ status: "not_configured", statusLabel: "No configurado" });

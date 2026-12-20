@@ -116,6 +116,27 @@ describe("Misión", () => {
 });
 
 describe("Presupuestos", () => {
+  const panel = (name: string, current = quote({}), quoteSends: unknown[] = []) => text(html(QuotesSection, {
+    workspace: { ...workspace, data: { me: { environment: { name, verified: name !== "unknown", isProduction: name === "production" } }, quoteSends } },
+    quotes: [current], opportunities: [], thresholdCents: 10000,
+  }));
+  it("only offers simulated e-mail for eligible quotes in verified test environments", () => {
+    expect(panel("preview")).toContain("Simular envío con PDF");
+    expect(panel("preview", quote({ deliveryDays: 1, revisionsIncluded: 1 }))).toContain("Plazo 1 día · 1 revisión");
+    expect(panel("development")).toContain("Preparado para enviar");
+    expect(panel("production")).not.toContain("Simular envío con PDF");
+    expect(panel("unknown")).not.toContain("Simular envío con PDF");
+    expect(panel("preview", quote({ approvalRequired: true, approvalState: "required" }))).not.toContain("Simular envío con PDF");
+  });
+
+  it("distinguishes manual, simulated and provider records for this quote and revision only", () => {
+    const accepted = quote({ status: "accepted" });
+    const record = { quoteId: accepted.id, revision: 2, status: "simulated" };
+    expect(panel("preview", accepted, [record])).toContain("Envío simulado");
+    expect(panel("production", accepted, [{ ...record, status: "sent" }])).toContain("Enviado mediante proveedor");
+    expect(panel("preview", accepted, [{ ...record, quoteId: "q2" }, { ...record, revision: 1 }])).toContain("Registrado manualmente");
+  });
+
   it("links the PDF of the exact revision to view and to download", () => {
     const markup = html(QuotesSection, {
       workspace, quotes: [quote({ status: "pending_approval" })],

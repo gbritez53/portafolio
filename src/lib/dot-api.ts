@@ -2,7 +2,7 @@
 // aqui no se guarda ningun token, codigo de invitacion ni frase de acceso.
 import type {
   AgentActivity, AgentCheckout, AgentEnvironment, AgentInstruction, AgentIntervention, AgentMetrics, AgentStatus, CommercialPrefs, Deliverable, InterventionUrgency, Level,
-  Opportunity, OpportunityOrigin, OpportunityStatus, Order, Quote, QuoteItem,
+  Opportunity, OpportunityOrigin, OpportunityStatus, Order, Quote, QuoteItem, QuoteSendRecord,
 } from "@/types/agents";
 
 const PREFIX = "/api/agent";
@@ -139,6 +139,18 @@ export const updateQuote = (input: QuoteFields & { id: string; expectedVersion: 
   request<{ quote: Quote }>("/quotes", { method: "PATCH", body: input }).then((r) => r.quote);
 export const quoteAction = (id: string, expectedVersion: number, input: QuoteActionInput) =>
   request<{ quote: Quote }>("/quote-action", { method: "POST", body: { id, expectedVersion, ...input } }).then((r) => r.quote);
+
+/** E-mail send of a quote (simulated in Preview; disabled in production until configured). One new UUID per attempt. */
+export interface QuoteEmailInput {
+  expectedVersion: number;
+  to: string;
+  message: string;
+  idempotencyKey: string;
+}
+export const sendQuoteEmail = (quoteId: string, input: QuoteEmailInput) =>
+  request<{ quote: Quote; send: QuoteSendRecord; replayed?: boolean }>("/quote-email", { method: "POST", body: { quoteId, ...input } });
+export const listQuoteSends = (quoteId?: string) =>
+  request<{ sends: QuoteSendRecord[] }>(`/quote-email${quoteId ? `?quoteId=${encodeURIComponent(quoteId)}` : ""}`).then((r) => r.sends);
 
 // Pedidos
 

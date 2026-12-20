@@ -3,6 +3,7 @@
 import { getTurso } from "@/lib/turso";
 import { nowIso } from "@/lib/server/agents/api";
 import { isSimulationAllowed } from "@/lib/server/agents/payments";
+import { emailIntegration } from "@/lib/server/agents/quote-email";
 import { readStripeConfig, type ReadyStripeConfig, type StripeConfig } from "@/lib/server/agents/payments/stripe-config";
 import { getStripeGateway, StripeGatewayError } from "@/lib/server/agents/payments/stripe-gateway";
 import { AGENT_TIMEZONE, INTEGRATION_STATE_LABELS, type IntegrationState, type IntegrationStatus } from "@/types/agents";
@@ -83,7 +84,7 @@ export async function loadIntegrations(): Promise<IntegrationStatus[]> {
     item("simulated_payments", "Pagos simulados", isSimulationAllowed() ? "local_only" : "disabled",
       "Proveedor de pagos de prueba. Solo funciona en Preview y en local, sobre pedidos de prueba; sus cobros se marcan como simulados y nunca cuentan como ingresos reales."),
     stripeIntegration(config, check),
-    item("email", "Correo electrónico", "not_configured", "No se envían correos desde el sistema: Dot registra los contactos que hace por su cuenta."),
+    emailIntegration(),
     item("contact_form", "Formulario web", "not_connected", "Las solicitudes del formulario todavía no crean oportunidades automáticamente."),
     item("file_storage", "Archivos privados", "not_configured", "Los entregables son referencias (nombre y enlace o descripción); aún no se suben archivos."),
   ];

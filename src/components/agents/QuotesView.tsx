@@ -9,6 +9,7 @@ import { createInstruction, decideApproval, listApprovals, listQuotes } from "@/
 import { approvalThresholdLabel, formatCents, formatDateTime, formatDay, madridDayKey } from "@/lib/agents-admin/format";
 import { countBy, sortApprovalInbox } from "@/lib/agents-admin/filters";
 import { quotePdfUrl } from "@/lib/agents/quote-pdf-url";
+import { quoteSendState } from "@/lib/agents/quote-send-state";
 import { APPROVAL_DECISION_LABELS, QUOTE_APPROVAL_STATE_LABELS, QUOTE_STATUS_LABELS, QUOTE_STATUSES, type ApprovalDecision, type OwnerQuote, type QuoteStatus } from "@/types/agents";
 
 type StatusFilter = QuoteStatus | "all";
@@ -292,6 +293,7 @@ function QuoteRow({ quote, agentNames }: { quote: OwnerQuote; agentNames: Record
   const [open, setOpen] = useState(false);
   const detailId = `quote-${quote.id}`;
   const pending = quote.status === "pending_approval";
+  const delivery = quoteSendState(quote, quote.sends);
   const hasEvidence = Boolean(quote.clientResponse || quote.acceptanceEvidence || quote.acceptanceEvidenceUrl);
 
   return (
@@ -305,7 +307,10 @@ function QuoteRow({ quote, agentNames }: { quote: OwnerQuote; agentNames: Record
           <p className="shrink-0 text-lg font-extrabold tabular-nums text-[var(--ink)]">{formatCents(quote.totalCents)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-[var(--muted-strong)]">
-          <Badge tone={quoteTone[quote.status]}>{QUOTE_STATUS_LABELS[quote.status]}</Badge>
+          {quote.status !== "sent" && <Badge tone={quoteTone[quote.status]}>{QUOTE_STATUS_LABELS[quote.status]}</Badge>}
+          {delivery && delivery.label !== QUOTE_STATUS_LABELS[quote.status] && (
+            <Badge tone={delivery.state === "failed" ? "warning" : "neutral"}>{delivery.inFlight ? "Envío en curso" : delivery.label}</Badge>
+          )}
           {quote.approvalRequired && !pending && <Badge tone="warning">Requiere aprobación</Badge>}
           <span className="tabular-nums">{formatDay(madridDayKey(quote.createdAt))} · {quote.deliveryDays} {quote.deliveryDays === 1 ? "día" : "días"} · {quote.revisionsIncluded} {quote.revisionsIncluded === 1 ? "revisión" : "revisiones"}</span>
         </div>
@@ -326,6 +331,12 @@ function QuoteRow({ quote, agentNames }: { quote: OwnerQuote; agentNames: Record
               ["Fecha de aceptación", formatDateTime(quote.acceptedAt)],
             ]}
           />
+          {delivery?.send && (
+            <Disclosure summary="Correo del presupuesto" meta={`Revisión ${delivery.send.revision}`}>
+              <TextBlock title={delivery.send.recipient} text={delivery.send.message} />
+              {delivery.send.error && <TextBlock title="Error de envío" text={delivery.send.error} />}
+            </Disclosure>
+          )}
           <Disclosure summary="Alcance y conceptos" meta={`${quote.items.length} ${quote.items.length === 1 ? "concepto" : "conceptos"}`}>
             <QuoteContentSummary quote={quote} />
           </Disclosure>

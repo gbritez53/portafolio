@@ -125,10 +125,13 @@ export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
   "quote.created": "Presupuesto creado",
   "quote.updated": "Presupuesto modificado",
   "quote.approval_requested": "Aprobación solicitada",
-  "quote.sent": "Presupuesto enviado al cliente",
+  "quote.sent": "Envío de presupuesto registrado manualmente",
   "quote.client_response": "Respuesta del cliente registrada",
   "quote.accepted": "Aceptación registrada",
   "quote.cancelled": "Presupuesto cancelado",
+  "quote.email_simulated": "Envío simulado del presupuesto (sin correo real)",
+  "quote.email_sent": "Presupuesto enviado por correo mediante proveedor",
+  "quote.email_failed": "Error al enviar el presupuesto por correo",
   "order.created": "Pedido creado",
   "order.progress": "Progreso actualizado",
   "deliverable.added": "Entregable adjuntado",
@@ -527,6 +530,33 @@ export interface OwnerOverview {
 export interface OwnerQuote extends Quote {
   approvals: QuoteApproval[];
   history: AgentActivity[];
+  /** Every e-mail send attempt of the quote (any revision), oldest first. */
+  sends: QuoteSendRecord[];
+}
+
+/** simulated: Preview/local, nothing leaves the server. provider: a real e-mail provider (disabled until configured). */
+export type QuoteSendMode = "simulated" | "provider";
+/** sending: recorded before calling the provider; then simulated, sent (provider confirmed) or failed. */
+export type QuoteSendStatus = "sending" | "simulated" | "sent" | "failed";
+
+/** One e-mail send attempt of a quote revision (agent_quote_sends). Never carries provider secrets. */
+export interface QuoteSendRecord {
+  id: string;
+  quoteId: string;
+  revision: number;
+  /** Frozen document (agent_quote_documents) attached to the e-mail; '' if the attempt stopped before freezing. */
+  documentId: string;
+  mode: QuoteSendMode;
+  status: QuoteSendStatus;
+  recipient: string;
+  subject: string;
+  message: string;
+  provider: string;
+  providerMessageId: string;
+  error: string;
+  retryable: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** Pedido con sus cobros/devoluciones y su historial. Las entregas son `deliverables` + `deliveredAt`. */

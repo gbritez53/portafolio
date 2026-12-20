@@ -2,10 +2,12 @@ import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Download, FileText, Lock, Pencil } from "lucide-react";
 import { useDotForm } from "@/hooks/useDotForm";
 import type { DotWorkspace } from "@/hooks/useDotWorkspace";
-import { quoteAction, type QuoteActionInput } from "@/lib/dot-api";
+import { DotApiError, quoteAction, sendQuoteEmail, type QuoteActionInput } from "@/lib/dot-api";
+import { quoteSendState, type QuoteSendView } from "@/lib/agents/quote-send-state";
 import { formatCents, formatDateTime, isHttpLink } from "@/lib/dot/format";
 import { availableQuoteActions, sendBlock } from "@/lib/dot/rules";
 import { quotePdfUrl } from "@/lib/agents/quote-pdf-url";
+import { daysLabel } from "@/lib/agents/quote-document";
 import { QuoteEditor } from "@/components/dot/QuoteEditor";
 import {
   Badge, Callout, cardClass, Disclosure, EmptyState, Field, FormFeedback, inputClass, optionsFrom, primaryButtonClass, secondaryButtonClass, Section, Select, textareaClass,
@@ -63,9 +65,51 @@ function ActionForm({ id, title, submitLabel, disabled, quote, workspace, build,
   );
 }
 
-function QuoteActions({ quote, workspace }: { quote: Quote; workspace: DotWorkspace }) {
+function SimulatedEmail({ quote, workspace, delivery }: { quote: Quote; workspace: DotWorkspace; delivery: QuoteSendView }) {
+  const form = useDotForm();
+  const id = `presupuesto-${quote.id}-correo`;
+  const [to, setTo] = useState(delivery.send?.recipient ?? "");
+  const [message, setMessage] = useState(delivery.send?.message ?? "");
+  const success = "Envío simulado con PDF. No salió ningún correo.";
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (form.pending) return;
+    const result = await form.submit((idempotencyKey) => workspace.run(async () => {
+      const { send } = await sendQuoteEmail(quote.id, { to, message, expectedVersion: quote.version, idempotencyKey });
+      // Replaying a request can return an earlier failed or unfinished attempt with HTTP 200.
+      if (send.status === "sending") throw new DotApiError("Envío en curso. Recarga en unos minutos.", 409, "send_in_progress");
+      if (send.status !== "simulated") throw new DotApiError(send.error || "Comprueba el estado del envío.", 409, "email_failed");
+      return send;
+    }, `${quote.number} · ${success}`), success);
+    if (!result.ok && result.code && result.code !== "version_conflict") await workspace.reload();
+  }
+
+  return (
+    <details id={id} className="rounded-2xl border border-[var(--line)] bg-[var(--surface-soft)] p-3">
+      <summary className="cursor-pointer text-sm font-extrabold text-[var(--ink)]">Simular envío con PDF</summary>
+      <form method="post" onSubmit={submit} className="mt-3 space-y-3">
+        <p className="text-sm font-semibold">Se adjuntará el PDF de la revisión {quote.revision}. Usa datos ficticios. Nadie recibirá el correo.</p>
+        <Field id={`${id}-para`} label="Correo ficticio">
+          <input id={`${id}-para`} type="email" autoComplete="off" required maxLength={254} placeholder="cliente@example.com" value={to} onChange={(e) => setTo(e.target.value)} className={inputClass} />
+        </Field>
+        <Field id={`${id}-mensaje`} label="Mensaje personalizado">
+          <textarea id={`${id}-mensaje`} required maxLength={1200} value={message} onChange={(e) => setMessage(e.target.value)} className={textareaClass} />
+        </Field>
+        <FormFeedback id={id} error={form.error} success={form.success} />
+        <button type="submit" className={primaryButtonClass} disabled={form.pending || !message.trim() || !to.trim()}>
+          {form.pending ? "Simulando…" : delivery.retryable ? "Reintentar simulación" : "Simular envío"}
+        </button>
+      </form>
+    </details>
+  );
+}
+
+function QuoteActions({ quote, workspace, delivery }: { quote: Quote; workspace: DotWorkspace; delivery: QuoteSendView | null }) {
   const prefix = `presupuesto-${quote.id}`;
   const actions = availableQuoteActions(quote.status);
+  const environment = workspace.data?.me.environment;
+  const canSimulate = environment?.verified && !environment.isProduction && (environment.name === "preview" || environment.name === "development");
   const block = sendBlock(quote);
   const [approvalNote, setApprovalNote] = useState("");
   const [sendNote, setSendNote] = useState("");
@@ -86,11 +130,14 @@ function QuoteActions({ quote, workspace }: { quote: Quote; workspace: DotWorksp
           </Field>
         </ActionForm>
       )}
+      {actions.includes("send") && !block.blocked && canSimulate && delivery && !delivery.inFlight && (delivery.state === "ready" || delivery.retryable) && (
+        <SimulatedEmail key={delivery.send?.id ?? "new"} quote={quote} workspace={workspace} delivery={delivery} />
+      )}
       {actions.includes("send") && (
-        <ActionForm id={`${prefix}-registrar-envio`} title="Registrar contacto realizado (presupuesto enviado)" submitLabel="Registrar que envié el presupuesto" disabled={block.blocked}
+        <ActionForm id={`${prefix}-registrar-envio`} title="Registrar envío manual" submitLabel="Registrar que envié el presupuesto" disabled={block.blocked || delivery?.inFlight}
           quote={quote} workspace={workspace} build={() => ({ action: "send", channel: channel.trim() || undefined, note: sendNote.trim() || undefined })}
           success="envío del presupuesto registrado." onReset={() => { setChannel(""); setSendNote(""); }}>
-          <p className="text-sm font-semibold text-[var(--muted-strong)]">Registra que ya enviaste el presupuesto al cliente por tu cuenta. Esta web no envía correos ni mensajes.</p>
+          <p className="text-sm font-semibold text-[var(--muted-strong)]">Solo registra el contacto por otro canal. No se envía ningún mensaje.{canSimulate && " En pruebas, registra solo contactos ficticios."}</p>
           {block.blocked && <Callout id={`${prefix}-registrar-envio-bloqueo`} tone="danger" title="Envío bloqueado">{block.reason}</Callout>}
           <Field id={`${prefix}-registrar-envio-canal`} label="Canal usado (opcional)">
             <input id={`${prefix}-registrar-envio-canal`} value={channel} onChange={(event) => setChannel(event.target.value)} maxLength={100} placeholder="Correo, LinkedIn…" className={inputClass} />
@@ -150,6 +197,7 @@ function QuoteCard({ quote, opportunity, workspace, opportunities, quotes, thres
   const prefix = `presupuesto-${quote.id}`;
   const block = sendBlock(quote);
   const canEdit = availableQuoteActions(quote.status).includes("edit");
+  const delivery = quoteSendState(quote, workspace.data?.quoteSends.filter((send) => send.quoteId === quote.id) ?? []);
   const closed = quote.status === "accepted" || quote.status === "rejected" || quote.status === "cancelled";
 
   return (
@@ -162,11 +210,14 @@ function QuoteCard({ quote, opportunity, workspace, opportunities, quotes, thres
         <p id={`${prefix}-importe`} className="text-xl font-extrabold tabular-nums text-[var(--ink)]"><span className="sr-only">Total: </span>{formatCents(quote.totalCents)}</p>
       </header>
       <div className="flex flex-wrap items-center gap-1.5">
-        <Badge tone={STATUS_TONE[quote.status]}>Estado: {QUOTE_STATUS_LABELS[quote.status]}</Badge>
+        {quote.status !== "sent" && <Badge tone={STATUS_TONE[quote.status]}>Estado: {QUOTE_STATUS_LABELS[quote.status]}</Badge>}
+        {delivery && delivery.label !== QUOTE_STATUS_LABELS[quote.status] && (
+          <Badge tone={delivery.state === "failed" ? "danger" : "accent"}>{delivery.inFlight ? "Envío en curso" : delivery.label}</Badge>
+        )}
         <Badge tone={quote.approvalState === "approved" || quote.approvalState === "not_required" ? "success" : "warning"}>
           {QUOTE_APPROVAL_STATE_LABELS[quote.approvalState]}
         </Badge>
-        <span className="text-xs font-bold text-[var(--muted-strong)]">Plazo {quote.deliveryDays} días · {quote.revisionsIncluded} revisiones · Revisión {quote.revision}</span>
+        <span className="text-xs font-bold text-[var(--muted-strong)]">Plazo {daysLabel(quote.deliveryDays)} · {quote.revisionsIncluded} {quote.revisionsIncluded === 1 ? "revisión" : "revisiones"} · Revisión {quote.revision}</span>
       </div>
       <div className="flex flex-wrap gap-2">
         <a id={`${prefix}-pdf`} href={quotePdfUrl("agent", quote.id, { revision: quote.revision })} target="_blank" rel="noopener noreferrer" className={secondaryButtonClass}>
@@ -177,6 +228,11 @@ function QuoteCard({ quote, opportunity, workspace, opportunities, quotes, thres
         </a>
       </div>
 
+      {delivery?.state === "failed" && (
+        <Callout id={`${prefix}-error-correo`} tone="danger" title="Error de envío">
+          {delivery.send?.error || "El intento se interrumpió."} {!delivery.retryable && "Solicita la intervención de Gabriel."}
+        </Callout>
+      )}
       {block.blocked && !closed && (
         <Callout id={`${prefix}-bloqueo`} tone="warning" title="Requiere la aprobación de Gabriel">
           <span className="inline-flex items-start gap-1.5"><Lock aria-hidden className="mt-0.5 size-4 shrink-0" /> {block.reason}</span>
@@ -214,7 +270,7 @@ function QuoteCard({ quote, opportunity, workspace, opportunities, quotes, thres
           </table>
         </div>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
-          <dt className="font-bold text-[var(--muted-strong)]">Plazo</dt><dd className="font-semibold">{quote.deliveryDays} días</dd>
+          <dt className="font-bold text-[var(--muted-strong)]">Plazo</dt><dd className="font-semibold">{daysLabel(quote.deliveryDays)}</dd>
           <dt className="font-bold text-[var(--muted-strong)]">Revisiones</dt><dd className="font-semibold">{quote.revisionsIncluded}</dd>
           <dt className="font-bold text-[var(--muted-strong)]">Enviado</dt><dd className="font-semibold">{formatDateTime(quote.sentAt)}</dd>
           <dt className="font-bold text-[var(--muted-strong)]">Aceptado</dt><dd className="font-semibold">{formatDateTime(quote.acceptedAt)}</dd>
@@ -240,7 +296,7 @@ function QuoteCard({ quote, opportunity, workspace, opportunities, quotes, thres
               <Pencil aria-hidden className="size-4" /> Editar presupuesto {quote.number}
             </button>
           )}
-          <QuoteActions quote={quote} workspace={workspace} />
+          <QuoteActions quote={quote} workspace={workspace} delivery={delivery} />
         </div>
       )}
     </article>

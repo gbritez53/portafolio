@@ -477,7 +477,7 @@ describe("Comprueba también", () => {
     const response = await asOwner(ownerApi.integrations.GET);
     expect(response.status).toBe(200);
     const byId = Object.fromEntries(response.body.integrations.map((row: { id: string; status: string }) => [row.id, row.status]));
-    expect(byId).toMatchObject({ simulated_payments: "local_only", stripe: "not_configured", email: "not_configured", contact_form: "not_connected", file_storage: "not_configured" });
+    expect(byId).toMatchObject({ simulated_payments: "local_only", stripe: "not_configured", email: "local_only", contact_form: "not_connected", file_storage: "not_configured" });
   });
 
   it("drafts: non-owners cannot import agent sales, nor without a collected order; DELETE only removes your own", async () => {

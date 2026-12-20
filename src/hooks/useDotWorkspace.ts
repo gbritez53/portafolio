@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  DotApiError, getMe, listActivity, listInterventions, listOpportunities, listOrders, listQuotes, type DotMe,
+  DotApiError, getMe, listActivity, listInterventions, listOpportunities, listOrders, listQuotes, listQuoteSends, type DotMe,
 } from "@/lib/dot-api";
-import type { AgentActivity, AgentIntervention, Opportunity, Order, Quote } from "@/types/agents";
+import type { AgentActivity, AgentIntervention, Opportunity, Order, Quote, QuoteSendRecord } from "@/types/agents";
 
 export interface DotData {
   me: DotMe;
   opportunities: Opportunity[];
   quotes: Quote[];
+  quoteSends: QuoteSendRecord[];
   orders: Order[];
   interventions: AgentIntervention[];
   activity: AgentActivity[];
@@ -49,10 +50,10 @@ export function useDotWorkspace(onUnauthorized: () => void): DotWorkspace {
   const reload = useCallback(async () => {
     setLoading(true);
     try {
-      const [me, opportunities, quotes, orders, interventions, activity] = await Promise.all([
-        getMe(), listOpportunities(), listQuotes(), listOrders(), listInterventions(), listActivity(),
+      const [me, opportunities, quotes, orders, interventions, activity, quoteSends] = await Promise.all([
+        getMe(), listOpportunities(), listQuotes(), listOrders(), listInterventions(), listActivity(), listQuoteSends(),
       ]);
-      setData({ me, opportunities, quotes, orders, interventions, activity });
+      setData({ me, opportunities, quotes, orders, interventions, activity, quoteSends });
       setLoadError("");
       setLoadedAt(new Date().toISOString());
     } catch (reason) {

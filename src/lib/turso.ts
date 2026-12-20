@@ -548,6 +548,32 @@ export async function getTurso(): Promise<Client> {
         BEGIN SELECT RAISE(ABORT, 'agent_quote_documents is append-only'); END`,
       `CREATE TRIGGER IF NOT EXISTS agent_quote_documents_no_delete BEFORE DELETE ON agent_quote_documents
         BEGIN SELECT RAISE(ABORT, 'agent_quote_documents is append-only'); END`,
+      // E-mail send attempts of a quote revision (S11): one row per attempt, recorded as 'sending' before calling the
+      // provider and finalized afterwards (simulated, sent or failed). Rows are never deleted.
+      `CREATE TABLE IF NOT EXISTS agent_quote_sends (
+          id TEXT PRIMARY KEY,
+          quote_id TEXT NOT NULL REFERENCES agent_quotes(id),
+          agent_id TEXT NOT NULL,
+          revision INTEGER NOT NULL,
+          document_id TEXT NOT NULL DEFAULT '',
+          mode TEXT NOT NULL CHECK (mode IN ('simulated', 'provider')),
+          status TEXT NOT NULL CHECK (status IN ('sending', 'simulated', 'sent', 'failed')),
+          recipient TEXT NOT NULL,
+          subject TEXT NOT NULL,
+          message TEXT NOT NULL,
+          provider TEXT NOT NULL DEFAULT '',
+          provider_message_id TEXT NOT NULL DEFAULT '',
+          error TEXT NOT NULL DEFAULT '',
+          retryable INTEGER NOT NULL DEFAULT 0 CHECK (retryable IN (0, 1)),
+          idempotency_key TEXT NOT NULL UNIQUE,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`,
+      "CREATE INDEX IF NOT EXISTS agent_quote_sends_quote_id_idx ON agent_quote_sends(quote_id, revision)",
+      // No duplicates: at most one attempt in flight or successful per quote revision (a failed one allows a retry).
+      "CREATE UNIQUE INDEX IF NOT EXISTS agent_quote_sends_one_live_idx ON agent_quote_sends(quote_id, revision) WHERE status IN ('sending', 'simulated', 'sent')",
+      `CREATE TRIGGER IF NOT EXISTS agent_quote_sends_no_delete BEFORE DELETE ON agent_quote_sends
+        BEGIN SELECT RAISE(ABORT, 'agent_quote_sends keeps every attempt'); END`,
       // Un pedido no se cobra dos veces: como mucho un cobro confirmado por pedido.
       "CREATE UNIQUE INDEX IF NOT EXISTS agent_payments_one_confirmed_idx ON agent_payments(order_id) WHERE kind = 'payment' AND status = 'confirmed'",
       "CREATE INDEX IF NOT EXISTS agent_sessions_agent_id_idx ON agent_sessions(agent_id)",

@@ -12,7 +12,7 @@ import {
 import {
   DEFAULT_APPROVAL_THRESHOLD_CENTS, DEFAULT_COMMERCIAL_PREFS, DEFAULT_GOAL_CENTS, type ActivityEntity, type Agent, type AgentActivity, type AgentInstruction,
   type AgentCheckout, type AgentExpense, type AgentIntervention, type AgentMetrics, type AgentPayment, type AgentSettings, type Opportunity,
-  type OpportunityStatus, type Order, type OrderPaymentStatus, type OwnerCheckout, type OwnerOrder, type OwnerQuote, type Quote, type QuoteApproval, type QuoteStatus,
+  type OpportunityStatus, type Order, type OrderPaymentStatus, type OwnerCheckout, type OwnerOrder, type OwnerQuote, type Quote, type QuoteApproval, type QuoteSendRecord, type QuoteStatus,
 } from "@/types/agents";
 
 /** Alcance explicito: la API del agente pasa siempre su id; solo el propietario puede pedir todos. */
@@ -226,13 +226,47 @@ export async function loadHistory(scope: AgentScope, entityType: ActivityEntity)
   return history;
 }
 
-/** Presupuestos para el propietario: con todas sus decisiones y su historial de cambios. */
+/** E-mail send attempt as the panels see it: no agent id, no idempotency key, never a provider secret. */
+export function rowToQuoteSend(row: Record<string, unknown>): QuoteSendRecord {
+  return {
+    id: String(row.id),
+    quoteId: String(row.quote_id),
+    revision: Number(row.revision),
+    documentId: String(row.document_id ?? ""),
+    mode: String(row.mode) as QuoteSendRecord["mode"],
+    status: String(row.status) as QuoteSendRecord["status"],
+    recipient: String(row.recipient ?? ""),
+    subject: String(row.subject ?? ""),
+    message: String(row.message ?? ""),
+    provider: String(row.provider ?? ""),
+    providerMessageId: String(row.provider_message_id ?? ""),
+    error: String(row.error ?? ""),
+    retryable: Number(row.retryable) === 1,
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+/** E-mail send attempts (oldest first), optionally of one quote. */
+export async function loadQuoteSends(scope: AgentScope, filter: { quoteId?: string } = {}): Promise<QuoteSendRecord[]> {
+  const database = await getTurso();
+  const where = scoped(scope);
+  const quote = filter.quoteId ? { sql: " AND quote_id = ?", args: [filter.quoteId] } : { sql: "", args: [] };
+  const result = await database.execute({
+    sql: `SELECT * FROM agent_quote_sends WHERE ${where.sql}${quote.sql} ORDER BY created_at, rowid`,
+    args: [...where.args, ...quote.args],
+  });
+  return result.rows.map(rowToQuoteSend);
+}
+
+/** Presupuestos para el propietario: con todas sus decisiones, su historial de cambios y sus envíos por correo. */
 export async function loadOwnerQuotes(scope: AgentScope, filter: { id?: string; opportunityId?: string; status?: QuoteStatus } = {}): Promise<OwnerQuote[]> {
-  const [quotes, approvals, history] = await Promise.all([loadQuotes(scope, filter), loadApprovals(scope), loadHistory(scope, "quote")]);
+  const [quotes, approvals, history, sends] = await Promise.all([loadQuotes(scope, filter), loadApprovals(scope), loadHistory(scope, "quote"), loadQuoteSends(scope)]);
   return quotes.map((quote) => ({
     ...quote,
     approvals: approvals.filter((approval) => approval.quoteId === quote.id),
     history: history.get(quote.id) ?? [],
+    sends: sends.filter((send) => send.quoteId === quote.id),
   }));
 }
 

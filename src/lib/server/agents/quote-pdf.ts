@@ -84,7 +84,9 @@ function rowToSnapshot(row: Record<string, unknown>): QuoteDocumentSnapshot {
  * The frozen document of a revision (default: the current one). The current revision is frozen on demand from the
  * row; a past revision is served only if it was frozen at the time. `scope` limits an agent to its own quotes.
  */
-export async function freezeQuoteDocument(scope: AgentScope, quoteId: string, revision?: number): Promise<FreezeResult> {
+export async function freezeQuoteDocument(
+  scope: AgentScope, quoteId: string, revision?: number, condition?: Parameters<typeof quoteDocumentStatement>[1],
+): Promise<FreezeResult> {
   const database = await getTurso();
   const owned = "agentId" in scope ? { sql: " AND q.agent_id = ?", args: [scope.agentId] } : { sql: "", args: [] };
   const quoteRows = await database.execute({
@@ -106,7 +108,7 @@ export async function freezeQuoteDocument(scope: AgentScope, quoteId: string, re
   if (wanted !== quote.revision) return { ok: false, reason: "revision_not_found" };
 
   const content = quoteDocumentContent(quote, { displayName: String(row.display_name ?? ""), commercialName: String(row.commercial_name ?? "") }, new Date().toISOString());
-  await database.execute(quoteDocumentStatement({ quoteId: quote.id, agentId: quote.agentId, content, environment: currentEnvironment().name }));
+  await database.execute(quoteDocumentStatement({ quoteId: quote.id, agentId: quote.agentId, content, environment: currentEnvironment().name }, condition));
   const frozen = await read();
   return frozen ? { ok: true, document: frozen } : { ok: false, reason: "revision_not_found" };
 }

@@ -20,10 +20,9 @@ Cada presupuesto de los agentes se puede ver o descargar en PDF desde `/admin` (
 
 ## Un documento fijo por revisión
 
-El contenido imprimible se congela en la tabla `agent_quote_documents` (solo admite inserciones):
+La tabla `agent_quote_documents` conserva la primera copia de cada revisión. Esa copia se crea al abrir el PDF, al registrar un envío manual o al preparar el adjunto de un [envío por correo](quote-email.md), lo que ocurra primero.
 
-- la primera vez que se abre el PDF de la revisión actual, y
-- cuando el agente registra el envío del presupuesto (en la misma operación; si el envío no se aplica, no se congela nada).
+El envío manual y su copia se guardan en la misma operación. Para el correo, el servidor comprueba la versión y la aprobación antes de guardar el documento. Si el proveedor falla después, el documento se conserva para el reintento.
 
 El PDF siempre se genera desde ese documento, así que un presupuesto enviado no cambia aunque después se edite: la edición crea una revisión nueva con su propio documento. Una revisión antigua que nunca se congeló responde 404; no se reconstruye con los datos actuales. El mismo documento produce siempre el mismo PDF.
 
