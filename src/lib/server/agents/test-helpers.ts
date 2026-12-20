@@ -1,4 +1,6 @@
 // Utilidades de las pruebas de la API de agentes (sin dependencias de Astro en tiempo de ejecucion).
+import { vi } from "vitest";
+
 export type Handler = (context: never) => Response | Promise<Response>;
 
 export function fakeCookies(initial: Record<string, string> = {}) {
@@ -61,4 +63,28 @@ export async function runMiddleware(path: string, init: { method?: string; cooki
     return new Response(JSON.stringify({ ok: true }), { headers: { "Content-Type": "application/json" } });
   });
   return { status: response.status, body: (await response.json()) as Record<string, any>, reached, locals: context.locals };
+}
+
+/**
+ * Runs `fn` as Vercel Production (D9): orders created inside are real orders. Tests run locally by default, where
+ * orders are test orders. Restores the local runtime afterwards.
+ */
+export async function inProduction<T>(fn: () => Promise<T>): Promise<T> {
+  vi.stubEnv("VERCEL_ENV", "production");
+  vi.stubEnv("PROD", true);
+  try {
+    return await fn();
+  } finally {
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("PROD", false);
+  }
+}
+
+/** A real order that got a Stripe test link before D9 existed (history): built behind the immutability trigger. */
+export async function makeOrderReal(orderId: string): Promise<void> {
+  const { getTurso, AGENT_ORDER_TRIGGERS } = await import("@/lib/turso");
+  const database = await getTurso();
+  await database.execute("DROP TRIGGER agent_orders_sandbox_immutable");
+  await database.execute({ sql: "UPDATE agent_orders SET sandbox = 0 WHERE id = ?", args: [orderId] });
+  for (const statement of AGENT_ORDER_TRIGGERS) await database.execute(statement);
 }

@@ -49,10 +49,13 @@ Cada pedido queda marcado al crearse, según el entorno, y la marca no cambia nu
 | Dónde se crea el pedido | Tipo | Qué cobros admite |
 |---|---|---|
 | Production (`VERCEL_ENV=production`) | **Real** | Stripe live y cobros manuales |
-| Preview, `VERCEL_ENV=development` o local | **De prueba** | Stripe en modo prueba y pagos simulados (un cobro manual también se acepta y sí cuenta como ingreso real) |
+| Preview, `VERCEL_ENV=development` o local | **De prueba** | Solo Stripe en modo prueba y pagos simulados; un cobro manual real se rechaza |
 
-- Un pago simulado o de prueba **nunca** desbloquea la entrega de un pedido real. Lo impiden las reglas del servidor y también la base de datos (triggers), aunque fallara el código.
-- Por eso las pruebas con el sandbox de Stripe se hacen en local o en un despliegue Preview: los pedidos que se crean allí son de prueba, no tocan pedidos reales y sus pagos de prueba nunca suman a los ingresos. Si ese entorno usa la base de datos de producción, los pedidos de prueba sí aparecen en los contadores de encargos y en los ingresos pendientes; usa una base local (`TURSO_DATABASE_URL=file:local-agents.db`) para evitarlo.
+- Un pago simulado o de prueba **nunca** desbloquea la entrega de un pedido real, y un pedido de prueba **nunca** admite un cobro manual real. Lo impiden las reglas del servidor y también la base de datos (triggers), aunque fallara el código.
+- Un pedido de prueba queda fuera de **todos** los indicadores reales: ingresos cobrados y pendientes, encargos en curso y entregados, presupuestos enviados y ventas cerradas, ventas, margen y progreso del objetivo. Sus cobros aparecen aparte, como datos de prueba.
+- Los pedidos y cobros de prueba siguen visibles: llevan la etiqueta *Pedido de prueba* en /dot, en **Agentes → Pedidos** y en **Ventas de agentes** (apartado de pruebas).
+- Los datos históricos no se modifican: si un pedido de prueba ya tenía un cobro manual de antes de esta regla, la fila se conserva tal cual, cuenta como dato de prueba y se puede seguir devolviendo.
+- Por eso las pruebas con el sandbox de Stripe se hacen en local o en un despliegue Preview: los pedidos que se crean allí son de prueba y no tocan pedidos reales ni indicadores reales. Aun así, es preferible una base local (`TURSO_DATABASE_URL=file:local-agents.db`) para no mezclar datos de prueba con los de producción.
 - En Production con `STRIPE_MODE=test`, Vera no puede generar enlaces para los pedidos reales: el panel responde que los enlaces de prueba solo sirven para pedidos de prueba.
 - Si falta algo, **Agentes → Configuración → Integraciones** lo marca como *Error de configuración* y nombra la variable, nunca su valor.
 
@@ -110,7 +113,7 @@ Después del pago de prueba:
   - la comisión de Stripe y el importe neto;
   - el cobro como *Stripe (prueba)*.
 - **Actividad**: aparecen *Enlace de pago generado* (Vera) y *Cobro de prueba con Stripe*. El cobro de prueba lo registra el sistema, con origen Stripe, nunca Gabriel.
-- **Métricas y progreso hacia los 60 €**: **no cambian**, porque un pago de prueba nunca cuenta como ingreso real.
+- **Métricas y progreso hacia los 60 €**: **no cambian**, porque un pedido de prueba y sus pagos nunca cuentan en los indicadores reales (tampoco en encargos ni en ingresos pendientes).
 - **Autónomo → Ventas de agentes**: la venta aparece en el apartado de pruebas, no en el real, y no se crea ninguna factura.
 
 Con un pago en modo live (producción), el mismo flujo sí suma a los ingresos reales, al progreso y a Ventas de agentes como venta real. La factura oficial sigue siendo una decisión de Gabriel desde Autónomo.

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { CircleDollarSign, FilePlus2, PackageCheck, Save, ShoppingBag } from "lucide-react";
+import { CircleDollarSign, FilePlus2, FlaskConical, PackageCheck, Save, ShoppingBag } from "lucide-react";
 import { useDotForm } from "@/hooks/useDotForm";
 import type { DotWorkspace } from "@/hooks/useDotWorkspace";
 import { addDeliverable, createOrder, registerDelivery, updateOrderProgress } from "@/lib/dot-api";
@@ -165,6 +165,7 @@ function OrderCard({ order, workspace }: { order: Order; workspace: DotWorkspace
           <p className="text-sm font-semibold text-[var(--muted-strong)]">{order.service || "Servicio sin indicar"} · {formatCents(order.amountCents)}</p>
         </div>
         <div className="flex flex-wrap gap-1.5">
+          {order.sandbox && <Badge tone="warning"><FlaskConical aria-hidden className="size-3.5" /> Pedido de prueba</Badge>}
           <Badge tone={order.workStatus === "delivered" ? "success" : order.workStatus === "cancelled" ? "danger" : "accent"}>Trabajo: {ORDER_WORK_STATUS_LABELS[order.workStatus]}</Badge>
           <Badge tone={paid ? "success" : "warning"}><CircleDollarSign aria-hidden className="size-3.5" /> Cobro: {ORDER_PAYMENT_STATUS_LABELS[order.paymentStatus]}</Badge>
         </div>
@@ -174,6 +175,7 @@ function OrderCard({ order, workspace }: { order: Order; workspace: DotWorkspace
           ? "Cobro verificado por el servidor."
           : "Cobro sin confirmar. Solo Gabriel o el servidor pueden confirmarlo; tú no puedes registrar pagos."}
       </p>
+      {order.sandbox && <Callout id={`${prefix}-prueba`} tone="warning" title="Pedido de prueba">No cuenta en tus ingresos, encargos ni objetivo. Solo admite pagos de prueba.</Callout>}
       {order.paymentSimulated && <Callout id={`${prefix}-simulado`} tone="warning" title="Cobro simulado">{SIMULATED_LABEL}</Callout>}
       {paymentBlockVisible(order) && <PaymentLinkPanel order={order} workspace={workspace} />}
       <Progress id={`${prefix}-barra`} label="Progreso del trabajo" value={order.progressPercent} />

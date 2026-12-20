@@ -2,7 +2,7 @@
 // reference and Stripe fee in the sales report. Stripe is an in-memory fake; no network, no real database.
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { call, type Handler } from "@/lib/server/agents/test-helpers";
+import { call, inProduction, type Handler } from "@/lib/server/agents/test-helpers";
 import { createFakeStripe, type FakeStripe } from "@/lib/server/agents/payments/stripe-fake";
 
 const OWNER = "owner-user";
@@ -260,7 +260,7 @@ describe("sales report with Stripe", () => {
   });
 
   it("leaves a manual sale as it was: its own reference, no Stripe fee, the usual margin", async () => {
-    const orderId = await acceptedOrder(2500);
+    const orderId = await inProduction(() => acceptedOrder(2500)); // a manual payment needs a real order (D9)
     const confirmed = await asOwner(owner.payments.POST, "POST", { action: "confirm", id: randomUUID(), orderId, commissionCents: 100 });
     expect(confirmed.status).toBe(201);
     const report = (await asOwner(owner.sales.GET)).body;

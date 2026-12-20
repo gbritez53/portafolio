@@ -2,7 +2,7 @@
 // repeated/concurrent/out-of-order events, pending/failed/expired sessions, refunds and test/live separation.
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { call, runMiddleware, type Handler } from "@/lib/server/agents/test-helpers";
+import { call, runMiddleware, type Handler, makeOrderReal } from "@/lib/server/agents/test-helpers";
 import { createFakeStripe, signedEvent, type FakeStripe } from "@/lib/server/agents/payments/stripe-fake";
 
 const OWNER = "owner-user";
@@ -207,10 +207,14 @@ describe("confirming payments", () => {
   });
 
   it("turns a Stripe payment that lands after Gabriel's manual payment into a review case, never a second payment", async () => {
+    // A manual payment needs a real order, which only takes live links (D9).
+    for (const [key, value] of Object.entries({ STRIPE_SECRET_KEY: "sk_live_realKey123", STRIPE_MODE: "live", PUBLIC_SITE_URL: "https://example.test" })) vi.stubEnv(key, value);
+    vi.stubEnv("PROD", true);
+    vi.stubEnv("VERCEL_ENV", "production");
     const { orderId, session } = await orderWithLink();
     expect((await asOwner(owner.payments.POST, "POST", { action: "confirm", id: randomUUID(), orderId })).status).toBe(201);
     fake.pay(session); // The customer finished on the page before the expiry reached Stripe.
-    await send("checkout.session.completed", session);
+    await send("checkout.session.completed", session, {}, true);
     expect((await paymentsOf(orderId)).filter((row) => row.kind === "payment" && row.status === "confirmed")).toHaveLength(1);
     expect((await rows("SELECT status, review_reason FROM agent_checkout_sessions WHERE order_id = ?", [orderId]))[0]).toMatchObject({ status: "needs_review", review_reason: "duplicate_payment" });
     expect(await n("SELECT COUNT(*) AS n FROM agent_activity WHERE entity_id = ? AND action = 'payment.duplicate'", [orderId])).toBe(1);
@@ -296,6 +300,7 @@ describe("switching from test to live (verifier B2)", () => {
   it("lets Gabriel record a manual payment and Vera refresh while a test link is still open in live mode", async () => {
     const first = await orderWithLink(4000);
     const second = await orderWithLink(4000);
+    await makeOrderReal(second.orderId); // only a real order takes a manual payment (D9)
     goLive();
     const refreshed = await asDot(dot.links.POST, "POST", { orderId: first.orderId, action: "refresh" });
     expect(refreshed.status).toBe(200);
@@ -306,6 +311,7 @@ describe("switching from test to live (verifier B2)", () => {
 
   it("treats a session Stripe no longer knows as gone when closing it for a manual payment", async () => {
     const { orderId } = await orderWithLink(4000);
+    await makeOrderReal(orderId); // only a real order takes a manual payment (D9)
     fakes.test.expireCheckoutSession = async () => { throw new StripeGatewayError("not_found", "No existe."); };
     expect((await asOwner(owner.payments.POST, "POST", { action: "confirm", id: randomUUID(), orderId })).status).toBe(201);
     expect(await statusOf(orderId)).toEqual(["0:canceled"]);

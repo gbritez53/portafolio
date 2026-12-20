@@ -144,8 +144,8 @@ export async function loadScopedMetrics(scope: AgentScope, goalCents: number, va
   const [payments, expenses, quotes, orders, fees] = await database.batch([
     { sql: `SELECT * FROM agent_payments WHERE ${where.sql}`, args: where.args },
     { sql: `SELECT * FROM agent_expenses WHERE ${where.sql}`, args: where.args },
-    { sql: `SELECT status, sent_at FROM agent_quotes WHERE ${where.sql}`, args: where.args },
-    { sql: `SELECT id, amount_cents, work_status FROM agent_orders WHERE ${where.sql}`, args: where.args },
+    { sql: `SELECT id, status, sent_at FROM agent_quotes WHERE ${where.sql}`, args: where.args },
+    { sql: `SELECT id, quote_id, amount_cents, work_status, sandbox FROM agent_orders WHERE ${where.sql}`, args: where.args },
     { sql: `SELECT payment_id, fee_cents FROM agent_checkout_sessions WHERE ${where.sql} AND status = 'paid' AND payment_id IS NOT NULL AND fee_cents IS NOT NULL`, args: where.args },
   ], "read");
   return computeMetrics({
@@ -154,8 +154,11 @@ export async function loadScopedMetrics(scope: AgentScope, goalCents: number, va
     vatRateBps,
     payments: payments.rows.map(rowToPayment),
     expenses: expenses.rows.map(rowToExpense),
-    quotes: quotes.rows.map((row) => ({ status: String(row.status) as QuoteStatus, sentAt: row.sent_at ? String(row.sent_at) : null })),
-    orders: orders.rows.map((row) => ({ id: String(row.id), amountCents: Number(row.amount_cents), workStatus: String(row.work_status) as Order["workStatus"] })),
+    quotes: quotes.rows.map((row) => ({ id: String(row.id), status: String(row.status) as QuoteStatus, sentAt: row.sent_at ? String(row.sent_at) : null })),
+    orders: orders.rows.map((row) => ({
+      id: String(row.id), quoteId: String(row.quote_id), amountCents: Number(row.amount_cents),
+      workStatus: String(row.work_status) as Order["workStatus"], sandbox: Number(row.sandbox) === 1,
+    })),
   });
 }
 

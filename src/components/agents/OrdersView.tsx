@@ -151,6 +151,9 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
   const closed = order.workStatus === "cancelled";
   // Un pedido admite un solo cobro confirmado: tras una devolucion no se vuelve a cobrar desde aqui.
   const canCharge = !closed && order.paymentStatus === "unpaid" && order.amountCents > 0;
+  // D9: a test order never takes a real (manual) charge; a real one never takes a simulated payment.
+  const canChargeReal = canCharge && !order.sandbox;
+  const canSimulate = canCharge && order.sandbox && simulationAllowed;
   const canRefund = refundableCents(order.payments) > 0;
 
   return (
@@ -161,6 +164,7 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
           <span className="block truncate text-sm text-[var(--muted-strong)]">{order.service} · Fecha límite {formatDay(order.dueOn)}</span>
         </span>
         <span className="flex flex-wrap items-center gap-2">
+          {order.sandbox && <Badge tone="simulated"><FlaskConical aria-hidden="true" className="size-3.5" /> Pedido de prueba</Badge>}
           <Badge tone={workTone[order.workStatus]}>{ORDER_WORK_STATUS_LABELS[order.workStatus]}</Badge>
           <Badge tone={paymentTone[order.paymentStatus]}>{ORDER_PAYMENT_STATUS_LABELS[order.paymentStatus]}</Badge>
           {order.paymentSimulated && <Badge tone="simulated"><FlaskConical aria-hidden="true" className="size-3.5" /> Cobro simulado</Badge>}
@@ -174,6 +178,7 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
           <Details
             items={[
               ["Código de pedido", order.code],
+              ["Tipo de pedido", order.sandbox ? "De prueba: no cuenta en ingresos, encargos, ventas ni objetivo" : "Real"],
               ["Cliente", order.clientName],
               ["Presupuesto asociado", quoteNumber ?? "—"],
               ["Agente responsable", agentNames[order.agentId] ?? "—"],
@@ -227,9 +232,9 @@ function OrderCard({ order, agentNames, quoteNumber, simulationAllowed, onAction
           {order.checkouts.length > 0 && <CheckoutList checkouts={order.checkouts} />}
 
           <div className="flex flex-wrap gap-2">
-            {canCharge && <button type="button" onClick={() => onAction("confirm")} className={smallPrimaryButtonClass}><ReceiptText aria-hidden="true" className="size-4" /> Registrar cobro</button>}
+            {canChargeReal && <button type="button" onClick={() => onAction("confirm")} className={smallPrimaryButtonClass}><ReceiptText aria-hidden="true" className="size-4" /> Registrar cobro</button>}
             {canRefund && <button type="button" onClick={() => onAction("refund")} className={smallButtonClass}><Undo2 aria-hidden="true" className="size-4" /> Registrar devolución</button>}
-            {canCharge && simulationAllowed && <button type="button" onClick={() => onAction("simulate")} className={smallButtonClass}><FlaskConical aria-hidden="true" className="size-4" /> Simular pago (solo pruebas locales)</button>}
+            {canSimulate && <button type="button" onClick={() => onAction("simulate")} className={smallButtonClass}><FlaskConical aria-hidden="true" className="size-4" /> Simular pago (solo pruebas locales)</button>}
           </div>
 
           <div>

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { call, fakeCookies, runMiddleware, type Handler } from "@/lib/server/agents/test-helpers";
+import { call, fakeCookies, runMiddleware, type Handler, inProduction } from "@/lib/server/agents/test-helpers";
 
 const OWNER = "owner-user";
 const OTHER_USER = "kevs-user";
@@ -201,14 +201,11 @@ describe("§11 scenario with Clara", () => {
     // Reintento con el mismo id: misma fila, sin otra actividad.
     const retry = await asOwner(ownerApi.simulatedPayment.POST, "POST", { id: state.paymentId, orderId: state.orderId });
     expect(retry).toMatchObject({ status: 200, body: { outcome: "existing", payment: { id: state.paymentId } } });
-    // Otro intento (id nuevo, simulado o manual): el pedido ya esta cobrado, se devuelve el cobro existente.
-    for (const [handler, body] of [
-      [ownerApi.simulatedPayment.POST, { id: randomUUID(), orderId: state.orderId }],
-      [ownerApi.payments.POST, { action: "confirm", id: randomUUID(), orderId: state.orderId }],
-    ] as const) {
-      const duplicate = await asOwner(handler, "POST", body);
-      expect(duplicate).toMatchObject({ status: 409, body: { code: "already_paid", payment: { id: state.paymentId } } });
-    }
+    // Otro simulado (id nuevo): el pedido ya esta cobrado, se devuelve el cobro existente.
+    const duplicate = await asOwner(ownerApi.simulatedPayment.POST, "POST", { id: randomUUID(), orderId: state.orderId });
+    expect(duplicate).toMatchObject({ status: 409, body: { code: "already_paid", payment: { id: state.paymentId } } });
+    // Un cobro manual real nunca se admite en un pedido de prueba (D9).
+    expect(await asOwner(ownerApi.payments.POST, "POST", { action: "confirm", id: randomUUID(), orderId: state.orderId })).toMatchObject({ status: 409, body: { code: "test_order" } });
     expect(await count("SELECT COUNT(*) AS n FROM agent_payments WHERE order_id = ?", [state.orderId])).toBe(1);
     expect(await count("SELECT COUNT(*) AS n FROM agent_activity WHERE entity_id = ? AND action = 'payment.simulated'", [state.orderId])).toBe(1);
 
@@ -228,7 +225,8 @@ describe("§11 scenario with Clara", () => {
   it("10. Gabriel reads the whole operation: real figures apart from the clearly labelled simulated block", async () => {
     const overview = await asOwner(ownerApi.overview.GET);
     expect(overview.status).toBe(200);
-    expect(overview.body.totals).toMatchObject({ goalCents: 6000, collectedCents: 0, progressPercent: 0, salesClosed: 1, quotesSent: 1, jobsDelivered: 1, conversionRate: 1 });
+    // Clara's order is a test order (D9): it stays out of every real indicator.
+    expect(overview.body.totals).toMatchObject({ goalCents: 6000, collectedCents: 0, progressPercent: 0, salesClosed: 0, quotesSent: 0, jobsDelivered: 0, conversionRate: null, pendingIncomeCents: 0 });
     expect(overview.body.simulated).toMatchObject({ collectedCents: 2500, payments: 1 });
     expect(overview.body.simulated.label).toMatch(/simulad/i);
     const agent = overview.body.agents.find((row: { id: string }) => row.id === state.dot);
@@ -409,7 +407,7 @@ describe("Comprueba también", () => {
   });
 
   it("real payments count, simulated ones never do; refunds and expenses adjust the real margin", async () => {
-    const orderId = await acceptedOrder(2500);
+    const orderId = await inProduction(() => acceptedOrder(2500));
     const paymentId = randomUUID();
     const confirmed = await asOwner(ownerApi.payments.POST, "POST", { action: "confirm", id: paymentId, orderId, commissionCents: 100, note: "Transferencia ficticia" });
     expect(confirmed).toMatchObject({ status: 201, body: { outcome: "created", payment: { provider: "manual", simulated: false, amountCents: 2500, commissionCents: 100 }, order: { paymentStatus: "paid", paymentSimulated: false } } });

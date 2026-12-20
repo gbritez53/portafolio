@@ -2,7 +2,7 @@
 // coordination with manual payments. Stripe is an in-memory fake; no network, no real database.
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { call, type Handler } from "@/lib/server/agents/test-helpers";
+import { call, inProduction, type Handler } from "@/lib/server/agents/test-helpers";
 import { createFakeStripe, type FakeStripe } from "@/lib/server/agents/payments/stripe-fake";
 
 const OWNER = "owner-user";
@@ -155,7 +155,7 @@ describe("generating a payment link", () => {
   });
 
   it("refuses paid, cancelled and tampered-amount orders, and orders whose quote no longer matches", async () => {
-    const paid = await acceptedOrder(2500);
+    const paid = await inProduction(() => acceptedOrder(2500));
     expect((await asOwner(owner.payments.POST, "POST", { action: "confirm", id: randomUUID(), orderId: paid })).status).toBe(201);
     expect((await link(paid)).body.code).toBe("already_paid");
 
@@ -281,7 +281,15 @@ describe("status, expiry and renewal", () => {
 });
 
 describe("coordination with Gabriel's manual payments", () => {
+  // A manual payment needs a real order, and a real order only takes live links (D9): these run in live mode.
+  const goLive = () => {
+    for (const [key, value] of Object.entries({ STRIPE_SECRET_KEY: "sk_live_realKey123", STRIPE_MODE: "live", PUBLIC_SITE_URL: "https://discreativo.com" })) vi.stubEnv(key, value);
+    vi.stubEnv("PROD", true);
+    vi.stubEnv("VERCEL_ENV", "production");
+  };
+
   it("closes the open Stripe link before recording a manual payment", async () => {
+    goLive();
     const orderId = await acceptedOrder(3100);
     await link(orderId);
     const session = await sessionOf(orderId);
@@ -293,6 +301,7 @@ describe("coordination with Gabriel's manual payments", () => {
   });
 
   it("refuses a manual payment while Stripe is processing one, writing nothing", async () => {
+    goLive();
     const orderId = await acceptedOrder(3200);
     await link(orderId);
     fake.processing(await sessionOf(orderId));
@@ -303,6 +312,7 @@ describe("coordination with Gabriel's manual payments", () => {
   });
 
   it("keeps a single confirmed payment when the customer pays in Stripe at the same time Gabriel records it", async () => {
+    goLive();
     const orderId = await acceptedOrder(3300);
     await link(orderId);
     fake.pay(await sessionOf(orderId));
@@ -310,7 +320,7 @@ describe("coordination with Gabriel's manual payments", () => {
     expect(manual).toMatchObject({ status: 409, body: { code: "already_paid" } });
     const payments = await rows("SELECT provider_ref FROM agent_payments WHERE order_id = ? AND kind = 'payment' AND status = 'confirmed'", [orderId]);
     expect(payments).toHaveLength(1);
-    expect(String(payments[0].provider_ref)).toMatch(/^stripe_test:/);
+    expect(String(payments[0].provider_ref)).toMatch(/^pi_/);
   });
 
   it("refuses to record by hand a refund of a Stripe payment", async () => {

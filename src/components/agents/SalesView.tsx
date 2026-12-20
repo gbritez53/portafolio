@@ -71,7 +71,10 @@ function SalesList({ sales }: { sales: AgentSale[] }) {
               <p className="text-xs text-[var(--muted-strong)]">{sale.service} · {sale.quoteNumber} · {sale.agentName} · Cobrado {formatDateTime(sale.paidAt)}</p>
               {sale.paymentRef && <p className="break-all text-xs text-[var(--muted-strong)]">Referencia del pago: <span className="font-mono">{sale.paymentRef}</span></p>}
             </div>
-            <Badge tone={billingTone[sale.billingStatus]}>{BILLING_STATUS_LABELS[sale.billingStatus]}</Badge>
+            <span className="flex flex-wrap gap-1.5">
+              {sale.sandbox && <Badge tone="simulated">Pedido de prueba</Badge>}
+              <Badge tone={billingTone[sale.billingStatus]}>{BILLING_STATUS_LABELS[sale.billingStatus]}</Badge>
+            </span>
           </div>
           <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-3 lg:grid-cols-6">
             <Figure label="Cobrado" value={formatCents(sale.collectedCents)} />

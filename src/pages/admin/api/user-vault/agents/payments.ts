@@ -6,6 +6,7 @@ import { getPaymentProvider, PaymentProviderUnavailable, recordPayment } from "@
 import { releaseLinksForManualPayment } from "@/lib/server/agents/payments/checkout";
 import { paymentResponse } from "@/lib/server/agents/payments/respond";
 import { loadOwnerOrders, loadPayments } from "@/lib/server/agents/queries";
+import { checkRealPayment } from "@/lib/agents/orders";
 
 export const prerender = false;
 
@@ -28,7 +29,8 @@ export const GET: APIRoute = async ({ locals, url }) => {
 };
 
 /**
- * `confirm`: Gabriel confirma un cobro real recibido (proveedor manual). El importe sale siempre del pedido.
+ * `confirm`: Gabriel confirma un cobro real recibido (proveedor manual). El importe sale siempre del pedido. Un pedido de
+ * prueba lo rechaza (409 test_order) y la base de datos tambien (trigger, D9).
  * `refund`: registra una devolucion (amountCents) con el proveedor del cobro original, sin superar lo cobrado.
  * El id lo genera el cliente: reintentar devuelve el mismo registro; un segundo cobro del pedido es un 409.
  */
@@ -53,6 +55,8 @@ export const POST: APIRoute = async ({ locals, request }) => {
     if (body.action === "confirm") {
       if (order.workStatus === "cancelled") return failCode("Este pedido está cancelado.", 409, "invalid_state");
       if (order.amountCents === 0) return failCode("Un pedido de 0 € no necesita cobro.", 409, "invalid_state");
+      const realOrder = checkRealPayment(order);
+      if (!realOrder.ok) return failCode(realOrder.error, 409, realOrder.code);
       if (commissionCents > order.amountCents) return fail("La comisión no puede superar el importe cobrado.", 400);
       // An open Stripe link is closed first, so the customer cannot also pay it; one in process blocks this payment.
       const released = await releaseLinksForManualPayment(order.id, owner.userId);

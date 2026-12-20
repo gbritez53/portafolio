@@ -34,6 +34,12 @@ export function checkSimulatedPayment(order: { sandbox: boolean }): RuleResult {
   return { ok: true };
 }
 
+/** Un cobro real (manual) solo se admite en un pedido real: un pedido de prueba nunca genera ingresos reales. */
+export function checkRealPayment(order: { sandbox: boolean }): RuleResult {
+  if (order.sandbox) return { ok: false, code: "test_order", error: "Este pedido es de prueba: no admite cobros reales. Usa un pago simulado o un enlace de prueba de Stripe." };
+  return { ok: true };
+}
+
 export function checkOrderCreation(quoteStatus: QuoteStatus, orderExists: boolean): RuleResult {
   if (quoteStatus !== "accepted") return { ok: false, code: "quote_not_accepted", error: "Solo se puede crear un pedido desde un presupuesto aceptado." };
   if (orderExists) return { ok: false, code: "order_exists", error: "Este presupuesto ya tiene un pedido." };

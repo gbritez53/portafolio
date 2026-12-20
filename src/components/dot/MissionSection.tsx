@@ -43,7 +43,7 @@ export function MissionSection({ me }: { me: DotMe }) {
         </p>
         {metrics.simulated.payments > 0 && (
           <Callout id="dot-simulado" tone="warning" title={SIMULATED_LABEL}>
-            Cobros simulados: {metrics.simulated.payments} ({formatCents(metrics.simulated.collectedCents)}). No suman al objetivo.
+            Cobros de prueba: {metrics.simulated.payments} ({formatCents(metrics.simulated.collectedCents)}). No suman al objetivo.
           </Callout>
         )}
       </div>

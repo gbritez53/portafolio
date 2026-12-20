@@ -458,7 +458,7 @@ export const AGENT_PERMISSIONS: { allowed: string[]; denied: string[] } = {
 // Panel del propietario (/admin/api/user-vault/agents/*): respuestas calculadas siempre por el servidor.
 
 /** Aviso fijo de todo bloque simulado: nunca se mezcla con los importes reales. */
-export const SIMULATED_LABEL = "Datos simulados (solo pruebas locales): no cuentan como ingresos reales.";
+export const SIMULATED_LABEL = "Datos de prueba (pagos simulados y pedidos de prueba): no cuentan como ingresos reales.";
 
 /** Aviso de la configuracion de acceso. */
 export const AGENT_ACCESS_NOTE = "Estos controles afectan al acceso al panel y no controlan directamente el agente de ChatGPT.";
@@ -509,6 +509,8 @@ export const BILLING_STATUS_LABELS: Record<BillingStatus, string> = {
 
 export interface AgentSale {
   orderId: string;
+  /** Venta de un pedido de prueba (D9): siempre en el apartado de pruebas, nunca en lo real. */
+  sandbox: boolean;
   orderCode: string;
   agentId: string;
   agentName: string;

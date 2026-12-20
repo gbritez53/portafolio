@@ -30,6 +30,8 @@ const REAL_NET = `(SELECT COALESCE(SUM(CASE WHEN kind = 'refund' THEN -amount_ce
  * Real vs test orders (D9), enforced by the database whatever the code does:
  * - an order's `sandbox` flag is set once, at creation, and never changes;
  * - a simulated payment (local simulation or Stripe test mode) is never stored for a real order;
+ * - a real charge (manual or live Stripe) is never stored for a test order; existing rows are left as they are, and a
+ *   refund of a historical real charge stays possible;
  * - a Stripe link's mode matches its order: test links only for test orders, live links only for real ones;
  * - a real order becomes delivered only when real payments cover it.
  */
@@ -43,6 +45,13 @@ export const AGENT_ORDER_TRIGGERS = [
   `CREATE TRIGGER IF NOT EXISTS agent_payments_simulated_update_needs_test_order BEFORE UPDATE OF simulated, order_id ON agent_payments
     WHEN NEW.simulated = 1 AND (SELECT sandbox FROM agent_orders WHERE id = NEW.order_id) = 0
     BEGIN SELECT RAISE(ABORT, 'simulated payment on a real order'); END`,
+  `CREATE TRIGGER IF NOT EXISTS agent_payments_real_insert_needs_real_order BEFORE INSERT ON agent_payments
+    WHEN NEW.kind = 'payment' AND NEW.simulated = 0 AND (SELECT sandbox FROM agent_orders WHERE id = NEW.order_id) = 1
+    BEGIN SELECT RAISE(ABORT, 'real payment on a test order'); END`,
+  `CREATE TRIGGER IF NOT EXISTS agent_payments_real_update_needs_real_order BEFORE UPDATE OF kind, simulated, order_id ON agent_payments
+    WHEN NEW.kind = 'payment' AND NEW.simulated = 0 AND (SELECT sandbox FROM agent_orders WHERE id = NEW.order_id) = 1
+      AND (NEW.kind IS NOT OLD.kind OR NEW.simulated IS NOT OLD.simulated OR NEW.order_id IS NOT OLD.order_id)
+    BEGIN SELECT RAISE(ABORT, 'real payment on a test order'); END`,
   `CREATE TRIGGER IF NOT EXISTS agent_checkout_sessions_mode_matches_order BEFORE INSERT ON agent_checkout_sessions
     WHEN NEW.livemode = (SELECT sandbox FROM agent_orders WHERE id = NEW.order_id)
     BEGIN SELECT RAISE(ABORT, 'checkout link: order mode mismatch'); END`,

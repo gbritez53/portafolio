@@ -1,7 +1,7 @@
 // Independent verifier probes for T1: isolation, approval threshold, voiding, append-only, payments, redeem race.
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { call, fakeCookies } from "@/lib/server/agents/test-helpers";
+import { call, fakeCookies, inProduction } from "@/lib/server/agents/test-helpers";
 
 vi.stubEnv("TURSO_DATABASE_URL", ":memory:");
 vi.stubEnv("TURSO_AUTH_TOKEN", "test");
@@ -195,7 +195,7 @@ describe("P3 data rules", () => {
   });
 
   it("delivery needs a confirmed payment; a refund blocks it again; simulated does not count as real", async () => {
-    const order = await acceptedOrder(a, 2500);
+    const order = await inProduction(() => acceptedOrder(a, 2500));
     const before = await snapshot();
     expect((await post(deliveries.POST, a, { orderId: order.id, expectedVersion: order.version })).body.code).toBe("payment_required");
     expect(await snapshot()).toEqual(before);

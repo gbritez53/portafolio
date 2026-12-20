@@ -44,6 +44,9 @@ const owner = {
   access: await import("@/pages/admin/api/user-vault/agents/access"),
   payments: await import("@/pages/admin/api/user-vault/agents/payments"),
   simulated: await import("@/pages/admin/api/user-vault/agents/simulated-payment"),
+  overview: await import("@/pages/admin/api/user-vault/agents/overview"),
+  sales: await import("@/pages/admin/api/user-vault/agents/sales"),
+  orders: await import("@/pages/admin/api/user-vault/agents/orders"),
 };
 
 let dotId = "";
@@ -247,5 +250,95 @@ describe("sandbox testing keeps working with test orders", () => {
     expect((await rows("SELECT status, review_reason FROM agent_checkout_sessions WHERE order_id = ?", [orderId]))[0]).toMatchObject({ status: "needs_review", review_reason: "order_mode_mismatch" });
     expect((await rows("SELECT COUNT(*) AS n FROM agent_payments WHERE order_id = ?", [orderId]))[0].n).toBe(0);
     expect((await deliver(orderId)).body.code).toBe("payment_required");
+  });
+});
+
+/** Every real commercial indicator Vera and Gabriel see. */
+async function realFigures() {
+  const mine = (await asDot(dot.me.GET)).body.metrics;
+  const overview = (await asOwner(owner.overview.GET)).body.totals;
+  const sales = (await asOwner(owner.sales.GET)).body.real;
+  const pick = (m: Record<string, unknown>) => ({
+    collectedCents: m.collectedCents, progressPercent: m.progressPercent, marginCents: m.marginCents, commissionsCents: m.commissionsCents,
+    expensesCents: m.expensesCents, pendingIncomeCents: m.pendingIncomeCents, quotesSent: m.quotesSent, salesClosed: m.salesClosed,
+    jobsInProgress: m.jobsInProgress, jobsDelivered: m.jobsDelivered, conversionRate: m.conversionRate,
+  });
+  return { mine: pick(mine), overview: pick(overview), sales: { totals: sales.totals, orders: sales.sales.map((sale: { orderId: string }) => sale.orderId).sort() } };
+}
+
+/** A real manual payment recorded on a test order before the rule existed (history), behind the trigger's back. */
+async function historicalManualPayment(orderId: string, amountCents: number) {
+  const database = await getTurso();
+  await database.execute("DROP TRIGGER agent_payments_real_insert_needs_real_order");
+  const id = randomUUID();
+  await database.execute({
+    sql: `INSERT INTO agent_payments (id, order_id, agent_id, provider, provider_ref, kind, amount_cents, commission_cents, status, simulated, confirmed_by, confirmed_at, created_at)
+      VALUES (?, ?, ?, 'manual', ?, 'payment', ?, 100, 'confirmed', 0, ?, '2026-12-01T10:00:00.000Z', '2026-12-01T10:00:00.000Z')`,
+    args: [id, orderId, dotId, `manual_${id}`, amountCents, OWNER],
+  });
+  const { AGENT_ORDER_TRIGGERS } = await import("@/lib/turso");
+  for (const statement of AGENT_ORDER_TRIGGERS) await database.execute(statement);
+  return id;
+}
+
+describe("test orders stay out of every real indicator (S13)", () => {
+  it("leaves pending income, jobs, quotes, sales, margin and goal progress untouched while a test order is created, paid and delivered", async () => {
+    runtime("production");
+    await acceptedOrder(1500); // a real order, so the real figures are not all zero
+    runtime("local");
+    const before = await realFigures();
+    const simulatedBefore = (await asDot(dot.me.GET)).body.metrics.simulated;
+    const orderId = await acceptedOrder(3700);
+    expect(await realFigures()).toEqual(before);
+    expect((await asOwner(owner.simulated.POST, "POST", { id: randomUUID(), orderId })).status).toBe(201);
+    expect((await deliver(orderId)).status).toBe(200);
+    expect(await realFigures()).toEqual(before);
+    // Shown apart, clearly as test data.
+    expect((await asDot(dot.me.GET)).body.metrics.simulated).toEqual({ collectedCents: simulatedBefore.collectedCents + 3700, payments: simulatedBefore.payments + 1 });
+    const testSale = (await asOwner(owner.sales.GET)).body.simulated.sales.find((sale: { orderId: string }) => sale.orderId === orderId);
+    expect(testSale).toMatchObject({ simulated: true, sandbox: true, collectedCents: 3700, taxBaseCents: null, vatCents: null });
+    const ownerOrder = (await asOwner(owner.orders.GET)).body.orders.find((order: { id: string }) => order.id === orderId);
+    expect(ownerOrder).toMatchObject({ sandbox: true, workStatus: "delivered" });
+  });
+
+  it("keeps a historical real manual payment on a test order out of real income, unchanged and visible among the test data", async () => {
+    const orderId = await acceptedOrder(2900);
+    const before = await realFigures();
+    const paymentId = await historicalManualPayment(orderId, 2900);
+    const stored = await rows("SELECT * FROM agent_payments WHERE id = ?", [paymentId]);
+    expect(await realFigures()).toEqual(before);
+    const testSale = (await asOwner(owner.sales.GET)).body.simulated.sales.find((sale: { orderId: string }) => sale.orderId === orderId);
+    expect(testSale).toMatchObject({ sandbox: true, simulated: true, collectedCents: 2900, commissionsCents: 100 });
+    // A refund of that historical payment is still possible, and also stays out of real income.
+    expect((await asOwner(owner.payments.POST, "POST", { action: "refund", id: randomUUID(), orderId, amountCents: 900 })).status).toBe(201);
+    expect(await realFigures()).toEqual(before);
+    // History is never rewritten.
+    expect(await rows("SELECT * FROM agent_payments WHERE id = ?", [paymentId])).toEqual(stored);
+  });
+});
+
+describe("no real manual payment on a test order (S13)", () => {
+  it("refuses it in the server (409) and writes nothing", async () => {
+    const orderId = await acceptedOrder(2400);
+    const before = await counts();
+    const response = await asOwner(owner.payments.POST, "POST", { action: "confirm", id: randomUUID(), orderId });
+    expect(response).toMatchObject({ status: 409, body: { code: "test_order" } });
+    expect(await counts()).toEqual(before);
+  });
+
+  it("refuses it in the database", async () => {
+    const orderId = await acceptedOrder(2400);
+    await expect((await getTurso()).execute({
+      sql: `INSERT INTO agent_payments (id, order_id, agent_id, provider, provider_ref, kind, amount_cents, status, simulated, created_at)
+        VALUES (?, ?, ?, 'manual', ?, 'payment', 2400, 'confirmed', 0, '2026-12-20T00:00:00.000Z')`,
+      args: [randomUUID(), orderId, dotId, `manual_${randomUUID()}`],
+    })).rejects.toThrow(/real payment on a test order/);
+    expect((await rows("SELECT COUNT(*) AS n FROM agent_payments WHERE order_id = ?", [orderId]))[0].n).toBe(0);
+  });
+
+  it("still accepts a real manual payment on a real order, as before", async () => {
+    runtime("production");
+    const orderId = await acceptedOrder(2400);
+    expect((await asOwner(owner.payments.POST, "POST", { action: "confirm", id: randomUUID(), orderId })).status).toBe(201);
   });
 });

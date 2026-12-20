@@ -101,8 +101,8 @@ export function OverviewView({ admin, agentNames, showToast, onOpen }: AgentsVie
 
             <SimulatedBlock label={overview.simulated.label}>
               <dl className="grid grid-cols-2 gap-2.5 sm:max-w-md">
-                <Stat label="Cobrado simulado" value={formatCents(overview.simulated.collectedCents)} />
-                <Stat label="Pagos simulados" value={overview.simulated.payments} />
+                <Stat label="Cobrado en pruebas" value={formatCents(overview.simulated.collectedCents)} />
+                <Stat label="Cobros de prueba" value={overview.simulated.payments} />
               </dl>
             </SimulatedBlock>
 

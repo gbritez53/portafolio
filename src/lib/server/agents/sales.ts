@@ -50,7 +50,8 @@ export async function loadSalesReport(ownerUserId: string): Promise<SalesReport>
     const confirmed = payments.filter((payment) => payment.orderId === order.id && payment.status === "confirmed");
     if (!confirmed.some((payment) => payment.kind === "payment")) continue;
     const real = confirmed.filter((payment) => !payment.simulated);
-    const simulated = real.length === 0;
+    // A test order (D9) is always test data, even with a historical real manual payment.
+    const simulated = order.sandbox || real.length === 0;
     const own = simulated ? confirmed : real;
     const collectedCents = own.reduce((sum, payment) => sum + signed(payment), 0);
     const commissionsCents = own.reduce((sum, payment) => sum + payment.commissionCents, 0);
@@ -72,6 +73,7 @@ export async function loadSalesReport(ownerUserId: string): Promise<SalesReport>
       amountCents: order.amountCents,
       paymentStatus: order.paymentStatus,
       simulated,
+      sandbox: order.sandbox,
       paidAt: charge?.confirmedAt ?? null,
       collectedCents,
       // Lo simulado nunca tiene importes fiscales.

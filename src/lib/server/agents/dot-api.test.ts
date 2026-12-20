@@ -277,7 +277,8 @@ describe("orders, payment and delivery (Clara scenario)", () => {
 
     const mission = (await call(me.GET as never, { agentId: dot })).body;
     expect(mission.metrics).toMatchObject({ collectedCents: 0, progressPercent: 0, simulated: { collectedCents: 2500, payments: 1 }, taxBaseCents: null, vatCents: null });
-    expect(mission.metrics.pendingIncomeCents).toBeGreaterThanOrEqual(2500);
+    // A test order (D9) never counts as pending real income nor as a delivered job.
+    expect(mission.metrics).toMatchObject({ pendingIncomeCents: 0, jobsDelivered: 0 });
     expect(quoteId).not.toBe("");
   });
 });

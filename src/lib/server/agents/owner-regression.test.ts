@@ -2,7 +2,7 @@
 // Invariant: every rejected command leaves agent_payments, agent_activity, approvals and drafts unchanged.
 import { randomUUID } from "node:crypto";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { call, type Handler } from "@/lib/server/agents/test-helpers";
+import { call, inProduction, type Handler } from "@/lib/server/agents/test-helpers";
 
 const OWNER = "owner-user";
 vi.stubEnv("TURSO_DATABASE_URL", ":memory:");
@@ -67,8 +67,9 @@ beforeAll(async () => {
 });
 
 describe("owner payments, refunds and drafts (final verifier probes)", () => {
+  // Manual (real) payments need real orders (D9).
   it("payment input validation rejects bad commission and ignores a client amount; rejections write nothing", async () => {
-    const orderId = await acceptedOrder(2500);
+    const orderId = await inProduction(() => acceptedOrder(2500));
     const before = await snapshot();
     expect((await asOwner(owner.payments.POST, "POST", { action: "confirm", id: randomUUID(), orderId, commissionCents: "100" })).status).toBe(400);
     expect((await asOwner(owner.payments.POST, "POST", { action: "confirm", id: randomUUID(), orderId, commissionCents: 2501 })).status).toBe(400);
@@ -79,7 +80,7 @@ describe("owner payments, refunds and drafts (final verifier probes)", () => {
   });
 
   it("refunds: retry is idempotent, an id of another row is id_conflict, over-refund is refused, full refund blocks drafts", async () => {
-    const orderId = await acceptedOrder(2500);
+    const orderId = await inProduction(() => acceptedOrder(2500));
     const paymentId = randomUUID();
     expect((await asOwner(owner.payments.POST, "POST", { action: "confirm", id: paymentId, orderId })).status).toBe(201);
     const refundId = randomUUID();
@@ -131,8 +132,8 @@ describe("owner payments, refunds and drafts (final verifier probes)", () => {
   });
 
   it("a draft id already used for another sale is id_conflict and writes nothing", async () => {
-    const a = await acceptedOrder(1200);
-    const b = await acceptedOrder(1300);
+    const a = await inProduction(() => acceptedOrder(1200));
+    const b = await inProduction(() => acceptedOrder(1300));
     for (const orderId of [a, b]) expect((await asOwner(owner.payments.POST, "POST", { action: "confirm", id: randomUUID(), orderId })).status).toBe(201);
     const draftId = randomUUID();
     const seal = await sealed(draftId);
