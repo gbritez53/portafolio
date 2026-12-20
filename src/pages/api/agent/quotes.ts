@@ -3,6 +3,7 @@ import { fail, ok, readBody } from "@/lib/server/http";
 import { tokenHash } from "@/lib/site-session";
 import { getTurso } from "@/lib/turso";
 import { formatEuros } from "@/lib/agents/format";
+import { engagementQuotes } from "@/lib/agents/engagements";
 import { quoteFingerprint, quoteTotals, requiresApproval, reviseQuote, validateQuoteContent } from "@/lib/agents/quotes";
 import { databaseFailure, failCode, idInUse, isEnum, isUuid, isVersion, noAgent, notFound, nowIso, readableCode, versionConflict } from "@/lib/server/agents/api";
 import { activityStatement } from "@/lib/server/agents/activity";
@@ -40,7 +41,9 @@ export const POST: APIRoute = async ({ locals, request }) => {
     const [opportunity] = await loadOpportunities({ agentId }, { id: body.opportunityId });
     if (!opportunity) return notFound("La oportunidad");
     const totals = quoteTotals(content);
-    const siblings = await loadQuotes({ agentId }, { opportunityId: opportunity.id });
+    // Same engagement: the root order and its extensions (S12). The send/accept guard recomputes it atomically.
+    const links = [opportunity, ...(await loadOpportunities({ agentId }))];
+    const siblings = engagementQuotes({ opportunityId: opportunity.id, agentId }, await loadQuotes({ agentId }), links);
     const settings = await loadSettings(agentId);
     const needsApproval = requiresApproval({ id, totalCents: totals.totalCents }, siblings, settings.approvalThresholdCents);
     const number = readableCode("P");

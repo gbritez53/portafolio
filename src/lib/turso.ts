@@ -585,6 +585,20 @@ export async function getTurso(): Promise<Client> {
       await client.execute("ALTER TABLE agents ADD COLUMN commercial_name TEXT NOT NULL DEFAULT ''");
     }
 
+    // Commercial preferences (S12): JSON written by the owner; '{}' = defaults. Additive, existing rows untouched.
+    const settingsColumns = await client.execute("PRAGMA table_info(agent_settings)");
+    if (!settingsColumns.rows.some((row) => String(row.name) === "commercial_prefs")) {
+      await client.execute("ALTER TABLE agent_settings ADD COLUMN commercial_prefs TEXT NOT NULL DEFAULT '{}'");
+    }
+
+    // Explicit extension of an order (S12): NULL = independent order, so every existing opportunity stays independent.
+    // The application only stores roots of the same agent here (no chains, no cycles).
+    const opportunityColumns = await client.execute("PRAGMA table_info(agent_opportunities)");
+    if (!opportunityColumns.rows.some((row) => String(row.name) === "parent_opportunity_id")) {
+      await client.execute("ALTER TABLE agent_opportunities ADD COLUMN parent_opportunity_id TEXT");
+    }
+    await client.execute("CREATE INDEX IF NOT EXISTS agent_opportunities_parent_idx ON agent_opportunities(parent_opportunity_id)");
+
     const paymentColumns = await client.execute("PRAGMA table_info(payments)");
     const hasPeriods = paymentColumns.rows.some((row) => String(row.name) === "periods");
     if (!hasPeriods) {

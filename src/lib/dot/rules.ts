@@ -1,4 +1,5 @@
 // Reglas de presentacion de /dot. El servidor decide siempre; esto solo anticipa mensajes y vistas previas.
+import { engagementQuotes, type EngagementNode } from "@/lib/agents/engagements";
 import { cumulativeLiveTotalCents, quoteTotals } from "@/lib/agents/quotes";
 import { centsToEurosInput, parseEurosToCents } from "@/lib/dot/format";
 import type { AgentActivity, Order, Quote, QuoteItem, QuoteStatus } from "@/types/agents";
@@ -47,15 +48,19 @@ export function previewTotals(items: QuoteItem[], discountCents: number) {
   return { subtotalCents, totalCents, discountTooHigh: discountCents > subtotalCents };
 }
 
-/** Suma acumulada de los presupuestos vivos del mismo trabajo, con el candidato contado una vez. */
+/**
+ * Suma acumulada de los presupuestos vivos del mismo encargo (oportunidad principal + ampliaciones), con el candidato
+ * contado una vez. Sin `opportunities` cada oportunidad cuenta como un encargo independiente.
+ */
 export function approvalPreview(input: {
   quoteId: string;
   opportunityId: string;
   totalCents: number;
   quotes: Array<Pick<Quote, "id" | "opportunityId" | "totalCents" | "status">>;
   thresholdCents: number;
+  opportunities?: EngagementNode[];
 }): { cumulativeCents: number; required: boolean } {
-  const siblings = input.quotes.filter((quote) => quote.opportunityId === input.opportunityId);
+  const siblings = engagementQuotes({ opportunityId: input.opportunityId }, input.quotes, input.opportunities ?? []);
   const cumulativeCents = cumulativeLiveTotalCents({ id: input.quoteId, totalCents: input.totalCents }, siblings);
   return { cumulativeCents, required: cumulativeCents >= input.thresholdCents };
 }

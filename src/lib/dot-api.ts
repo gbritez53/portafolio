@@ -1,7 +1,7 @@
 // Cliente del espacio /dot (API /api/agent/*). La sesion es solo la cookie HttpOnly del agente:
 // aqui no se guarda ningun token, codigo de invitacion ni frase de acceso.
 import type {
-  AgentActivity, AgentCheckout, AgentEnvironment, AgentInstruction, AgentIntervention, AgentMetrics, AgentStatus, Deliverable, InterventionUrgency, Level,
+  AgentActivity, AgentCheckout, AgentEnvironment, AgentInstruction, AgentIntervention, AgentMetrics, AgentStatus, CommercialPrefs, Deliverable, InterventionUrgency, Level,
   Opportunity, OpportunityOrigin, OpportunityStatus, Order, Quote, QuoteItem,
 } from "@/types/agents";
 
@@ -70,7 +70,16 @@ export const redeemInvitation = (code: string, passphrase: string) =>
 
 export interface DotMe {
   agent: { id: string; handle: string; displayName: string; commercialName: string; label: string; status: AgentStatus };
-  mission: { goalCents: number; approvalThresholdCents: number; currency: "EUR"; timezone: "Europe/Madrid" };
+  mission: {
+    goalCents: number;
+    approvalThresholdCents: number;
+    currency: "EUR";
+    timezone: "Europe/Madrid";
+    /** Gabriel's commercial preferences (S12). The server always sends them; optional only for older fixtures. */
+    commercial?: CommercialPrefs;
+    /** Short fixed explanation of the approval limit per order (extensions included). Always sent by the server. */
+    autonomy?: string;
+  };
   instructions: AgentInstruction[];
   metrics: AgentMetrics;
   pending: { approvals: number; interventions: number };
@@ -96,6 +105,8 @@ export interface OpportunityFields {
   status?: Exclude<OpportunityStatus, "converted">;
   notes?: string;
   nextFollowUp?: string | null;
+  /** Explicit extension of an existing order of this agent (the server stores its root). Only Gabriel can change or clear it later. */
+  parentOpportunityId?: string | null;
 }
 
 export const listOpportunities = () => request<{ opportunities: Opportunity[] }>("/opportunities").then((r) => r.opportunities);

@@ -377,3 +377,37 @@ En **Pedidos**, cada cobro indica además cómo se confirmó:
 
 La vía de confirmación se guarda en la columna existente `agent_payments.confirmed_by` (`stripe:webhook` o `stripe:sync`), sin migraciones. Las filas antiguas, con `stripe`, no se modifican.
 
+
+## 11. Encargos, ampliaciones y límite de aprobación
+
+Un **encargo** es una oportunidad principal más sus **ampliaciones**. Una ampliación es otra oportunidad marcada de forma explícita como parte de ese encargo.
+
+- El límite de aprobación (100 € por defecto, en **Configuración → Objetivos y límites**) se calcula sumando los presupuestos vivos de todo el encargo: la principal y todas sus ampliaciones. Los presupuestos rechazados o cancelados no cuentan.
+- Por debajo del límite, Vera decide y envía sola. Desde el límite acumulado, necesita tu aprobación antes de enviar o de registrar la aceptación.
+- El servidor repite la comprobación en el mismo momento del envío y de la aceptación, con los vínculos vigentes en ese instante.
+
+**Ejemplo (Nova Market).** El encargo original tiene un presupuesto enviado de 89 €. Después, el cliente pide unos banners por 15 €, y Vera registra la nueva oportunidad como ampliación del encargo original. El acumulado es 104 €, que supera los 100 €, así que el presupuesto de 15 € necesita tu aprobación antes de enviarse. Si los banners fueran un encargo independiente (sin vínculo), cada presupuesto contaría por separado.
+
+Reglas del vínculo:
+
+- **Nunca se agrupa por nombre de cliente.** Dos trabajos independientes del mismo cliente siguen separados.
+- La principal tiene que ser del mismo agente. Si Vera indica una ampliación de otra ampliación, se guarda la principal: no hay cadenas ni ciclos. Una oportunidad que ya tiene ampliaciones no puede ser a su vez ampliación de otra.
+- Vera puede marcar una oportunidad independiente como ampliación, al crearla o después (`parentOpportunityId` en `/api/agent/opportunities`). Solo tú puedes cambiar o quitar un vínculo (`PATCH /admin/api/user-vault/agents/opportunities`). Así, Vera no puede saltarse una aprobación separando una ampliación.
+- Cada vínculo deja una línea en **Actividad**, por ejemplo «Registrada como ampliación de Nova Market · Tienda online» o «Encargo independiente (ya no es ampliación de …)».
+
+**Datos históricos.** La columna `agent_opportunities.parent_opportunity_id` es nueva y aditiva. Todas las oportunidades existentes quedan como encargos independientes, igual que antes, y no se modifica ninguna fila. Los vínculos de trabajos antiguos se pueden añadir más adelante de forma explícita, tú o Vera.
+
+### Preferencias comerciales
+
+En `agent_settings.commercial_prefs` (aditiva, `'{}'` = valores por defecto) se guardan:
+
+| Campo | Por defecto | Uso |
+|---|---|---|
+| `launchStrategy` | vacío | Estrategia de lanzamiento (texto, hasta 2000 caracteres) |
+| `pricingGuidelines` | vacío | Pautas de precios (texto, hasta 2000 caracteres) |
+| `preferSmallQuickJobs` | sí | Priorizar trabajos pequeños y rápidos |
+| `freePricingNoMinimum` | sí | Precio libre, sin mínimo |
+
+- Solo tú las cambias: `PATCH /admin/api/user-vault/agents/settings` con `commercialPrefs`. Se pueden enviar cambios parciales, con el mismo control de versión que el resto de la configuración.
+- **Actividad** solo registra «preferencias comerciales actualizadas», nunca los textos completos.
+- Vera las lee en `/api/agent/me`, dentro de `mission.commercial`. En `mission.autonomy` recibe una explicación breve del límite por encargo, ampliaciones incluidas.

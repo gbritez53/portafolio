@@ -18,13 +18,18 @@ export const prerender = false;
 const ACTIONS: QuoteAction[] = ["request_approval", "send", "client_response", "accept", "cancel"];
 const OUTCOMES: ClientOutcome[] = ["negotiating", "declined"];
 
+/** Encargo (oportunidad principal) de una oportunidad: su padre si es una ampliacion; si no, ella misma (como engagementRootId). */
+const ROOT_OF = (quote: string) =>
+  `COALESCE((SELECT COALESCE(o.parent_opportunity_id, o.id) FROM agent_opportunities o WHERE o.id = ${quote}.opportunity_id), ${quote}.opportunity_id)`;
+
 /**
  * Regla de aprobacion repetida en SQL para que el envio y la aceptacion sean atomicos: aunque otro presupuesto
- * del mismo trabajo se cree a la vez, el UPDATE no se aplica si el acumulado alcanza el limite sin aprobacion vigente.
+ * del mismo encargo (principal + ampliaciones) se cree o se vincule a la vez, el UPDATE no se aplica si el acumulado
+ * alcanza el limite sin aprobacion vigente. Los vinculos se leen en el mismo UPDATE (los actuales).
  */
 const APPROVAL_GUARD = `AND (
     agent_quotes.total_cents + (SELECT COALESCE(SUM(s.total_cents), 0) FROM agent_quotes s
-      WHERE s.opportunity_id = agent_quotes.opportunity_id AND s.agent_id = agent_quotes.agent_id
+      WHERE ${ROOT_OF("s")} = ${ROOT_OF("agent_quotes")} AND s.agent_id = agent_quotes.agent_id
         AND s.id != agent_quotes.id AND s.status NOT IN ('rejected', 'cancelled'))
       < COALESCE((SELECT approval_threshold_cents FROM agent_settings WHERE agent_id = agent_quotes.agent_id), ${DEFAULT_APPROVAL_THRESHOLD_CENTS})
     OR (SELECT a.decision FROM agent_quote_approvals a WHERE a.quote_id = agent_quotes.id AND a.revision = agent_quotes.revision

@@ -1,5 +1,8 @@
 // Filas de Turso -> objetos de la API (camelCase). Nunca exponen hashes ni ids de usuarios propietarios.
 import { paymentConfirmation } from "@/lib/agents/payment-origin";
+import {
+  DEFAULT_COMMERCIAL_PREFS, type CommercialPrefs,
+} from "@/types/agents";
 import type {
   ActivityActor, ActivityEntity, ActivitySource, Agent, AgentActivity, AgentExpense, AgentInstruction, AgentIntervention,
   AgentPayment, AgentSettings, CheckoutSessionStatus, AgentStatus, ApprovalDecision, Deliverable, InterventionStatus, InterventionUrgency, Level,
@@ -36,8 +39,28 @@ export function rowToSettings(row: Row): AgentSettings {
     currency: "EUR",
     timezone: "Europe/Madrid",
     vatRateBps: nullableInt(row.vat_rate_bps),
+    commercialPrefs: parseCommercialPrefs(row.commercial_prefs),
     version: int(row.version),
     updatedAt: text(row.updated_at),
+  };
+}
+
+/** Stored commercial preferences over the defaults: a missing, malformed or mistyped field falls back to its default. */
+export function parseCommercialPrefs(value: unknown): CommercialPrefs {
+  let stored: Record<string, unknown> = {};
+  try {
+    const parsed = JSON.parse(text(value) || "{}");
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) stored = parsed;
+  } catch {
+    stored = {};
+  }
+  const pick = <K extends keyof CommercialPrefs>(key: K): CommercialPrefs[K] =>
+    (typeof stored[key] === typeof DEFAULT_COMMERCIAL_PREFS[key] ? stored[key] : DEFAULT_COMMERCIAL_PREFS[key]) as CommercialPrefs[K];
+  return {
+    launchStrategy: pick("launchStrategy"),
+    pricingGuidelines: pick("pricingGuidelines"),
+    preferSmallQuickJobs: pick("preferSmallQuickJobs"),
+    freePricingNoMinimum: pick("freePricingNoMinimum"),
   };
 }
 
@@ -58,6 +81,7 @@ export function rowToOpportunity(row: Row): Opportunity {
     status: text(row.status) as OpportunityStatus,
     notes: text(row.notes),
     nextFollowUp: nullableText(row.next_follow_up),
+    parentOpportunityId: nullableText(row.parent_opportunity_id) || null,
     createdAt: text(row.created_at),
     updatedAt: text(row.updated_at),
     version: int(row.version),

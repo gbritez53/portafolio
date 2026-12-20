@@ -6,7 +6,7 @@ import { databaseFailure, isCents, isUuid, isVersion, nowIso, versionConflict } 
 import { activityStatement } from "@/lib/server/agents/activity";
 import { ownerNotFound, requireOwner } from "@/lib/server/agents/owner";
 import { rowToSettings } from "@/lib/server/agents/rows";
-import type { AgentSettings } from "@/types/agents";
+import type { AgentSettings, CommercialPrefs } from "@/types/agents";
 
 export const prerender = false;
 
@@ -15,13 +15,50 @@ const isCommercialName = (value: unknown): value is string => typeof value === "
 
 const isVatRate = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 10000;
 
+const PREF_TEXTS: Array<[keyof CommercialPrefs & ("launchStrategy" | "pricingGuidelines"), string]> = [
+  ["launchStrategy", "La estrategia de lanzamiento"],
+  ["pricingGuidelines", "Las pautas de precios"],
+];
+const PREF_FLAGS: Array<[keyof CommercialPrefs & ("preferSmallQuickJobs" | "freePricingNoMinimum"), string]> = [
+  ["preferSmallQuickJobs", "«Priorizar trabajos pequeños y rápidos»"],
+  ["freePricingNoMinimum", "«Precio libre sin mínimo»"],
+];
+/** Control characters other than the line break (\n). */
+const CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f]/;
+
+/**
+ * Partial change of the commercial preferences over the current ones: texts trimmed, up to 2000 characters, line
+ * breaks allowed but no other control characters; flags strictly boolean; unknown keys rejected.
+ */
+function mergeCommercialPrefs(current: CommercialPrefs, input: unknown): CommercialPrefs | string {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return "Las preferencias comerciales deben enviarse como un objeto.";
+  const value = input as Record<string, unknown>;
+  const known = [...PREF_TEXTS, ...PREF_FLAGS].map(([key]) => key as string);
+  if (Object.keys(value).some((key) => !known.includes(key))) return `Preferencia comercial desconocida. Usa: ${known.join(", ")}.`;
+  const next = { ...current };
+  for (const [key, label] of PREF_TEXTS) {
+    const raw = value[key];
+    if (raw === undefined) continue;
+    const text = typeof raw === "string" ? raw.replace(/\r\n?/g, "\n").trim() : null;
+    if (text === null || text.length > 2000 || CONTROL.test(text)) return `${label} admite hasta 2000 caracteres de texto.`;
+    next[key] = text;
+  }
+  for (const [key, label] of PREF_FLAGS) {
+    const raw = value[key];
+    if (raw === undefined) continue;
+    if (typeof raw !== "boolean") return `${label} debe ser true o false.`;
+    next[key] = raw;
+  }
+  return next;
+}
+
 async function readSettings(agentId: string): Promise<AgentSettings | null> {
   const database = await getTurso();
   const result = await database.execute({ sql: "SELECT * FROM agent_settings WHERE agent_id = ?", args: [agentId] });
   return result.rows[0] ? rowToSettings(result.rows[0]) : null;
 }
 
-/** Objetivo, limite de aprobacion y tipo de IVA (opcional) de un agente: `?agentId=`. */
+/** Objetivo, limite de aprobacion, tipo de IVA (opcional) y preferencias comerciales de un agente: `?agentId=`. */
 export const GET: APIRoute = async ({ locals, url }) => {
   const owner = requireOwner(locals);
   if (!owner.ok) return owner.response;
@@ -37,7 +74,7 @@ export const GET: APIRoute = async ({ locals, url }) => {
 
 /**
  * Solo el propietario: objetivo economico y limite de aprobacion en centimos enteros; `vatRateBps` (puntos basicos,
- * 2100 = 21 %) o null si es desconocido. Control de concurrencia con expectedVersion.
+ * 2100 = 21 %) o null si es desconocido; `commercialPrefs` (cambio parcial). Control de concurrencia con expectedVersion.
  */
 export const PATCH: APIRoute = async ({ locals, request }) => {
   const owner = requireOwner(locals);
@@ -55,13 +92,18 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
   if (body.commercialName !== undefined && !isCommercialName(body.commercialName)) {
     return fail("El nombre comercial admite hasta 40 caracteres de texto.", 400);
   }
-  if (body.goalCents === undefined && body.approvalThresholdCents === undefined && body.vatRateBps === undefined && body.commercialName === undefined) {
+  if (
+    body.goalCents === undefined && body.approvalThresholdCents === undefined && body.vatRateBps === undefined && body.commercialName === undefined
+    && body.commercialPrefs === undefined
+  ) {
     return fail("No hay cambios que guardar.", 400);
   }
   try {
     const current = await readSettings(body.agentId);
     if (!current) return ownerNotFound("El agente");
     if (current.version !== body.expectedVersion) return versionConflict();
+    const prefs = body.commercialPrefs === undefined ? current.commercialPrefs : mergeCommercialPrefs(current.commercialPrefs, body.commercialPrefs);
+    if (typeof prefs === "string") return fail(prefs, 400);
     const next = {
       goalCents: (body.goalCents as number | undefined) ?? current.goalCents,
       approvalThresholdCents: (body.approvalThresholdCents as number | undefined) ?? current.approvalThresholdCents,
@@ -75,6 +117,8 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
       next.goalCents !== current.goalCents ? `objetivo ${formatEuros(current.goalCents)} → ${formatEuros(next.goalCents)}` : "",
       next.approvalThresholdCents !== current.approvalThresholdCents
         ? `límite de aprobación ${formatEuros(current.approvalThresholdCents)} → ${formatEuros(next.approvalThresholdCents)}` : "",
+      // The texts can be long: the history only records that they changed.
+      JSON.stringify(prefs) !== JSON.stringify(current.commercialPrefs) ? "preferencias comerciales actualizadas" : "",
       next.vatRateBps !== current.vatRateBps ? `IVA ${current.vatRateBps === null ? "desconocido" : `${current.vatRateBps / 100} %`} → ${next.vatRateBps === null ? "desconocido" : `${next.vatRateBps / 100} %`}` : "",
     ].filter(Boolean);
     if (!changes.length) return ok({ settings: current });
@@ -82,9 +126,10 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
     const database = await getTurso();
     const results = await database.batch([
       {
-        sql: `UPDATE agent_settings SET goal_cents = ?, approval_threshold_cents = ?, vat_rate_bps = ?, updated_at = ?, version = version + 1
+        sql: `UPDATE agent_settings SET goal_cents = ?, approval_threshold_cents = ?, vat_rate_bps = ?, commercial_prefs = ?, updated_at = ?,
+            version = version + 1
           WHERE agent_id = ? AND version = ?`,
-        args: [next.goalCents, next.approvalThresholdCents, next.vatRateBps, now, current.agentId, current.version],
+        args: [next.goalCents, next.approvalThresholdCents, next.vatRateBps, JSON.stringify(prefs), now, current.agentId, current.version],
       },
       { sql: "UPDATE agents SET commercial_name = ?, updated_at = ? WHERE id = ?", args: [nextName, now, current.agentId] },
       activityStatement({

@@ -2,6 +2,7 @@
 import { computeMetrics } from "@/lib/agents/metrics";
 import { paymentLinkState } from "@/lib/agents/checkout";
 import { orderPaymentStatus } from "@/lib/agents/orders";
+import { engagementQuotes } from "@/lib/agents/engagements";
 import { approvalState, requiresApproval } from "@/lib/agents/quotes";
 import { getTurso } from "@/lib/turso";
 import {
@@ -9,7 +10,7 @@ import {
   rowToCheckout, rowToOpportunity, rowToOrderBase, rowToPayment, rowToQuoteBase, rowToSettings, type CheckoutRecord,
 } from "@/lib/server/agents/rows";
 import {
-  DEFAULT_APPROVAL_THRESHOLD_CENTS, DEFAULT_GOAL_CENTS, type ActivityEntity, type Agent, type AgentActivity, type AgentInstruction,
+  DEFAULT_APPROVAL_THRESHOLD_CENTS, DEFAULT_COMMERCIAL_PREFS, DEFAULT_GOAL_CENTS, type ActivityEntity, type Agent, type AgentActivity, type AgentInstruction,
   type AgentCheckout, type AgentExpense, type AgentIntervention, type AgentMetrics, type AgentPayment, type AgentSettings, type Opportunity,
   type OpportunityStatus, type Order, type OrderPaymentStatus, type OwnerCheckout, type OwnerOrder, type OwnerQuote, type Quote, type QuoteApproval, type QuoteStatus,
 } from "@/types/agents";
@@ -27,7 +28,7 @@ export async function loadSettings(agentId: string): Promise<AgentSettings> {
   if (result.rows[0]) return rowToSettings(result.rows[0]);
   return {
     agentId, goalCents: DEFAULT_GOAL_CENTS, approvalThresholdCents: DEFAULT_APPROVAL_THRESHOLD_CENTS,
-    currency: "EUR", timezone: "Europe/Madrid", vatRateBps: null, version: 0, updatedAt: "",
+    currency: "EUR", timezone: "Europe/Madrid", vatRateBps: null, commercialPrefs: { ...DEFAULT_COMMERCIAL_PREFS }, version: 0, updatedAt: "",
   };
 }
 
@@ -67,22 +68,43 @@ export async function loadOpportunities(scope: AgentScope, filter: { id?: string
   return result.rows.map(rowToOpportunity);
 }
 
-/** Presupuestos con su estado de aprobacion calculado (acumulado del mismo trabajo, revision actual). */
+/**
+ * Condicion SQL para guardar un vinculo de ampliacion de forma atomica: la principal sigue siendo raiz del mismo agente
+ * y la hija no tiene ampliaciones propias. Argumentos: parentId, parentId, agentId, childId (parentId null siempre pasa).
+ */
+export const PARENT_LINK_GUARD = `(? IS NULL OR (
+    EXISTS (SELECT 1 FROM agent_opportunities p WHERE p.id = ? AND p.agent_id = ? AND p.parent_opportunity_id IS NULL)
+    AND NOT EXISTS (SELECT 1 FROM agent_opportunities c WHERE c.parent_opportunity_id = ?)
+  ))`;
+
+/** Lo necesario para validar un vinculo de ampliacion: la oportunidad principal pedida y las ampliaciones actuales de la hija (mismo agente). */
+export async function loadLinkCandidates(agentId: string, childId: string, parentId: string): Promise<Opportunity[]> {
+  const database = await getTurso();
+  const result = await database.execute({
+    sql: "SELECT * FROM agent_opportunities WHERE agent_id = ? AND (id = ? OR parent_opportunity_id = ?)",
+    args: [agentId, parentId, childId],
+  });
+  return result.rows.map(rowToOpportunity);
+}
+
+/** Presupuestos con su estado de aprobacion calculado (acumulado del mismo encargo: principal + ampliaciones; revision actual). */
 export async function loadQuotes(scope: AgentScope, filter: { id?: string; opportunityId?: string; status?: QuoteStatus } = {}): Promise<Quote[]> {
   const database = await getTurso();
   const where = scoped(scope);
-  const [quoteRows, approvalRows, settingsRows] = await database.batch([
+  const [quoteRows, approvalRows, settingsRows, linkRows] = await database.batch([
     { sql: `SELECT * FROM agent_quotes WHERE ${where.sql} ORDER BY created_at DESC, rowid DESC`, args: where.args },
     { sql: `SELECT * FROM agent_quote_approvals WHERE ${where.sql} ORDER BY created_at, rowid`, args: where.args },
     { sql: `SELECT agent_id, approval_threshold_cents FROM agent_settings WHERE ${where.sql}`, args: where.args },
+    { sql: `SELECT id, parent_opportunity_id FROM agent_opportunities WHERE ${where.sql}`, args: where.args },
   ], "read");
+  const links = linkRows.rows.map((row) => ({ id: String(row.id), parentOpportunityId: row.parent_opportunity_id === null ? null : String(row.parent_opportunity_id) }));
   const thresholds = new Map(settingsRows.rows.map((row) => [String(row.agent_id), Number(row.approval_threshold_cents)]));
   const quotes = quoteRows.rows.map(rowToQuoteBase);
   const approvals = approvalRows.rows.map(rowToApproval);
   return quotes
     .filter((quote) => (!filter.id || quote.id === filter.id) && (!filter.opportunityId || quote.opportunityId === filter.opportunityId) && (!filter.status || quote.status === filter.status))
     .map((quote) => {
-      const siblings = quotes.filter((other) => other.opportunityId === quote.opportunityId);
+      const siblings = engagementQuotes(quote, quotes, links);
       const own = approvals.filter((approval) => approval.quoteId === quote.id);
       const required = requiresApproval(quote, siblings, thresholds.get(quote.agentId) ?? DEFAULT_APPROVAL_THRESHOLD_CENTS);
       return {

@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
 import { ok } from "@/lib/server/http";
 import { getTurso } from "@/lib/turso";
+import { autonomyExplanation } from "@/lib/agents/engagements";
 import { databaseFailure, noAgent } from "@/lib/server/agents/api";
 import { loadOperatingEnvironment } from "@/lib/server/agents/operating-environment";
 import { loadInstructions, loadMetrics, loadSettings } from "@/lib/server/agents/queries";
@@ -9,7 +10,10 @@ import { AGENT_PERMISSIONS, agentLabel } from "@/types/agents";
 
 export const prerender = false;
 
-/** Mision del agente: objetivo, limite de aprobacion (solo lectura), instrucciones activas, metricas propias y entorno. */
+/**
+ * Mision del agente: objetivo, limite de aprobacion y su explicacion, preferencias comerciales (solo lectura),
+ * instrucciones activas, metricas propias y entorno.
+ */
 export const GET: APIRoute = async ({ locals }) => {
   const agentId = locals.agentId;
   if (!agentId) return noAgent();
@@ -34,6 +38,8 @@ export const GET: APIRoute = async ({ locals }) => {
         approvalThresholdCents: settings.approvalThresholdCents,
         currency: settings.currency,
         timezone: settings.timezone,
+        commercial: settings.commercialPrefs,
+        autonomy: autonomyExplanation(settings.approvalThresholdCents),
       },
       instructions: await loadInstructions({ agentId }, { activeOnly: true }),
       metrics: await loadMetrics(agentId),

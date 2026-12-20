@@ -56,6 +56,15 @@ describe("approvalPreview (cumulative per opportunity)", () => {
     expect(approvalPreview({ quoteId: "a", opportunityId: "op1", totalCents: 7000, quotes, thresholdCents: 10000 }))
       .toEqual({ cumulativeCents: 7000, required: false });
   });
+
+  it("adds the quotes of the root order when the opportunity is an extension", () => {
+    const links = [{ id: "op1", parentOpportunityId: null }, { id: "op3", parentOpportunityId: "op1" }];
+    expect(approvalPreview({ quoteId: "new", opportunityId: "op3", totalCents: 4000, quotes, thresholdCents: 10000, opportunities: links }))
+      .toEqual({ cumulativeCents: 10000, required: true });
+    // Without links every opportunity is its own order (previous behavior).
+    expect(approvalPreview({ quoteId: "new", opportunityId: "op3", totalCents: 4000, quotes, thresholdCents: 10000 }))
+      .toEqual({ cumulativeCents: 4000, required: false });
+  });
 });
 
 describe("sendBlock", () => {

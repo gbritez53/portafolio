@@ -6,7 +6,8 @@ import {
   optionalUrl, requiredText, versionConflict,
 } from "@/lib/server/agents/api";
 import { activityStatement } from "@/lib/server/agents/activity";
-import { loadOpportunities } from "@/lib/server/agents/queries";
+import { engagementLabel, resolveParentLink } from "@/lib/agents/engagements";
+import { loadLinkCandidates, loadOpportunities, PARENT_LINK_GUARD } from "@/lib/server/agents/queries";
 import { OPPORTUNITY_STATUS_LABELS, OPPORTUNITY_STATUSES, type Level, type Opportunity, type OpportunityOrigin, type OpportunityStatus } from "@/types/agents";
 
 export const prerender = false;
@@ -68,6 +69,22 @@ function parseFields(body: Record<string, unknown>, base: Fields): Fields | stri
   return next;
 }
 
+type LinkResult = { ok: true; parentId: string | null; label: string } | { ok: false; response: Response };
+
+/**
+ * `parentOpportunityId` requested for `childId` (null or a UUID of the same agent): the root to store, flattened, and
+ * how to name it in the activity. Errors follow this file (400 invalid value, 404 unknown/other agent's, 409 chain).
+ */
+async function resolveLink(agentId: string, childId: string, requested: unknown): Promise<LinkResult> {
+  if (requested !== null && !isUuid(requested)) return { ok: false, response: fail("La oportunidad principal no es válida (UUID o null).", 400) };
+  if (requested === null) return { ok: true, parentId: null, label: "" };
+  const candidates = await loadLinkCandidates(agentId, childId, requested);
+  const link = resolveParentLink({ childId, requestedParentId: requested, opportunities: candidates });
+  if (!link.ok) return { ok: false, response: link.status === 404 ? notFound("La oportunidad principal") : failCode(link.error, link.status, link.code) };
+  const root = candidates.find((row) => row.id === link.parentId) ?? (await loadOpportunities({ agentId }, { id: link.parentId ?? "" }))[0];
+  return { ok: true, parentId: link.parentId, label: root ? engagementLabel(root) : "otro encargo" };
+}
+
 export const GET: APIRoute = async ({ locals, url }) => {
   const agentId = locals.agentId;
   if (!agentId) return noAgent();
@@ -95,23 +112,33 @@ export const POST: APIRoute = async ({ locals, request }) => {
   const id = body.id;
   const now = nowIso();
   try {
+    // Optional explicit extension of an existing order of this agent (never inferred from the client name).
+    const link = body.parentOpportunityId === undefined ? { ok: true as const, parentId: null, label: "" } : await resolveLink(agentId, id, body.parentOpportunityId);
+    if (!link.ok) return link.response;
     const database = await getTurso();
     const activity = activityStatement({
       agentId, actor: "agent", source: "agent", action: "opportunity.created", entityType: "opportunity", entityId: id,
-      result: OPPORTUNITY_STATUS_LABELS[fields.status], summary: `${fields.clientAlias}${fields.service ? ` · ${fields.service}` : ""}`, evidenceUrl: fields.url,
+      result: OPPORTUNITY_STATUS_LABELS[fields.status],
+      summary: `${fields.clientAlias}${fields.service ? ` · ${fields.service}` : ""}${link.parentId ? ` · Registrada como ampliación de ${link.label}` : ""}`,
+      evidenceUrl: fields.url,
     }, { onlyIfChanged: true });
     const results = await database.batch([
       {
         sql: `INSERT INTO agent_opportunities (id, agent_id, origin, detected_at, client_alias, channel, url, description, service,
-            estimated_cents, difficulty, priority, status, notes, next_follow_up, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+            estimated_cents, difficulty, priority, status, notes, next_follow_up, parent_opportunity_id, created_at, updated_at)
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${PARENT_LINK_GUARD} ON CONFLICT(id) DO NOTHING`,
         args: [id, agentId, fields.origin, now, fields.clientAlias, fields.channel, fields.url, fields.description, fields.service,
-          fields.estimatedCents, fields.difficulty, fields.priority, fields.status, fields.notes, fields.nextFollowUp, now, now],
+          fields.estimatedCents, fields.difficulty, fields.priority, fields.status, fields.notes, fields.nextFollowUp, link.parentId, now, now,
+          link.parentId, link.parentId, agentId, id],
       },
       activity.statement,
     ], "write");
     const [opportunity] = await loadOpportunities({ agentId }, { id });
-    if (!opportunity) return idInUse();
+    if (!opportunity) {
+      // The parent changed between the check and the insert (it became an extension): nothing was written.
+      const taken = await database.execute({ sql: "SELECT 1 FROM agent_opportunities WHERE id = ?", args: [id] });
+      return taken.rows.length || !link.parentId ? idInUse() : versionConflict();
+    }
     return ok({ opportunity }, results[0].rowsAffected === 1 ? 201 : 200);
   } catch (error) {
     return databaseFailure(error);
@@ -133,20 +160,38 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
     if (current.status === "converted" && fields.status !== "converted") {
       return failCode("Una oportunidad convertida no puede cambiar de estado.", 409, "invalid_state");
     }
+    // The agent may link an independent order once; changing or clearing a link is Gabriel's decision (it lowers the
+    // accumulated amount of an engagement and could skip his approval).
+    const previousParent = current.parentOpportunityId ?? null;
+    let parentId = previousParent;
+    let linkSummary = "";
+    if (body.parentOpportunityId !== undefined) {
+      const link = await resolveLink(agentId, current.id, body.parentOpportunityId);
+      if (!link.ok) return link.response;
+      if (link.parentId !== previousParent) {
+        if (previousParent !== null) return failCode("Solo Gabriel puede cambiar o quitar la relación de ampliación de un encargo.", 403, "owner_only");
+        parentId = link.parentId;
+        linkSummary = `Registrada como ampliación de ${link.label}`;
+      }
+    }
+    const newLink = parentId !== previousParent ? parentId : null;
     const database = await getTurso();
     const statusChanged = fields.status !== current.status;
+    const statusSummary = statusChanged ? `${OPPORTUNITY_STATUS_LABELS[current.status]} → ${OPPORTUNITY_STATUS_LABELS[fields.status]}` : "";
     const activity = activityStatement({
       agentId, actor: "agent", source: "agent", action: "opportunity.updated", entityType: "opportunity", entityId: current.id,
       result: OPPORTUNITY_STATUS_LABELS[fields.status],
-      summary: statusChanged ? `${OPPORTUNITY_STATUS_LABELS[current.status]} → ${OPPORTUNITY_STATUS_LABELS[fields.status]}` : "Datos actualizados",
+      summary: [statusSummary, linkSummary].filter(Boolean).join(" · ") || "Datos actualizados",
     }, { onlyIfChanged: true });
     const results = await database.batch([
       {
         sql: `UPDATE agent_opportunities SET origin = ?, client_alias = ?, channel = ?, url = ?, description = ?, service = ?,
-            estimated_cents = ?, difficulty = ?, priority = ?, status = ?, notes = ?, next_follow_up = ?, updated_at = ?, version = version + 1
-          WHERE id = ? AND agent_id = ? AND version = ?`,
+            estimated_cents = ?, difficulty = ?, priority = ?, status = ?, notes = ?, next_follow_up = ?, parent_opportunity_id = ?,
+            updated_at = ?, version = version + 1
+          WHERE id = ? AND agent_id = ? AND version = ? AND ${PARENT_LINK_GUARD}`,
         args: [fields.origin, fields.clientAlias, fields.channel, fields.url, fields.description, fields.service, fields.estimatedCents,
-          fields.difficulty, fields.priority, fields.status, fields.notes, fields.nextFollowUp, nowIso(), current.id, agentId, current.version],
+          fields.difficulty, fields.priority, fields.status, fields.notes, fields.nextFollowUp, parentId, nowIso(), current.id, agentId, current.version,
+          newLink, newLink, agentId, current.id],
       },
       activity.statement,
     ], "write");

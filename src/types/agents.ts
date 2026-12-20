@@ -172,9 +172,27 @@ export interface AgentSettings {
   timezone: "Europe/Madrid";
   /** IVA en puntos basicos (2100 = 21 %). null: desconocido, no se calculan base ni IVA. */
   vatRateBps: number | null;
+  /** Commercial preferences written by Gabriel and read by the agent (S12). */
+  commercialPrefs: CommercialPrefs;
   version: number;
   updatedAt: string;
 }
+
+/** Commercial policy the agent follows below the approval limit. Texts are plain, up to 2000 characters. */
+export interface CommercialPrefs {
+  launchStrategy: string;
+  pricingGuidelines: string;
+  preferSmallQuickJobs: boolean;
+  freePricingNoMinimum: boolean;
+}
+
+/** Values used while Gabriel has not saved any preference (assumption A6: the policy he described). */
+export const DEFAULT_COMMERCIAL_PREFS: CommercialPrefs = {
+  launchStrategy: "",
+  pricingGuidelines: "",
+  preferSmallQuickJobs: true,
+  freePricingNoMinimum: true,
+};
 
 /** Name shown in the panels and documents: the commercial alias when set, otherwise the internal display name. */
 export const agentLabel = (agent: Pick<Agent, "displayName" | "commercialName">) => agent.commercialName.trim() || agent.displayName;
@@ -200,6 +218,11 @@ export interface Opportunity {
   status: OpportunityStatus;
   notes: string;
   nextFollowUp: string | null;
+  /**
+   * Root order this opportunity extends («ampliación»), always a root itself; null = independent order. The approval
+   * limit sums the live quotes of the root and all its extensions. Optional only for older fixtures: the API always sends it.
+   */
+  parentOpportunityId?: string | null;
   createdAt: string;
   updatedAt: string;
   version: number;

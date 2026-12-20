@@ -12,6 +12,7 @@ import type {
   AgentPayment,
   AgentSettings,
   ApprovalDecision,
+  CommercialPrefs,
   IntegrationStatus,
   Opportunity,
   OpportunityStatus,
@@ -152,8 +153,20 @@ export interface AccessResult {
 }
 export const accessAction = (action: AccessAction, agentId?: string) => request<AccessResult>("access", send("POST", { action, agentId }));
 
-export const updateSettings = (body: { agentId: string; expectedVersion: number; goalCents?: number; approvalThresholdCents?: number; vatRateBps?: number | null; commercialName?: string }) =>
-  request<{ settings: AgentSettings }>("settings", send("PATCH", body)).then((r) => r.settings);
+export const updateSettings = (body: {
+  agentId: string;
+  expectedVersion: number;
+  goalCents?: number;
+  approvalThresholdCents?: number;
+  vatRateBps?: number | null;
+  commercialName?: string;
+  /** Partial change: only the fields sent are updated. */
+  commercialPrefs?: Partial<CommercialPrefs>;
+}) => request<{ settings: AgentSettings }>("settings", send("PATCH", body)).then((r) => r.settings);
+
+/** Marks an opportunity as an extension of another order of the same agent (the root is stored), or null for an independent order. */
+export const setOpportunityParent = (body: { id: string; expectedVersion: number; parentOpportunityId: string | null }) =>
+  request<{ opportunity: Opportunity }>("opportunities", send("PATCH", body)).then((r) => r.opportunity);
 
 export const createInstruction = (agentId: string, body: string) =>
   request<{ instruction: AgentInstruction }>("instructions", send("POST", { id: window.crypto.randomUUID(), agentId, body })).then((r) => r.instruction);

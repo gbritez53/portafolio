@@ -234,7 +234,9 @@ describe("middleware boundary", () => {
     const mission = await call(me.GET, { agentId: dotId });
     expect(mission.status).toBe(200);
     expect(mission.body.agent).toEqual({ id: dotId, handle: "dot", displayName: "Dot", commercialName: "", label: "Dot", status: "active" });
-    expect(mission.body.mission).toEqual({ goalCents: 6000, approvalThresholdCents: 10000, currency: "EUR", timezone: "Europe/Madrid" });
+    expect(mission.body.mission).toMatchObject({ goalCents: 6000, approvalThresholdCents: 10000, currency: "EUR", timezone: "Europe/Madrid" });
+    expect(mission.body.mission.commercial).toEqual({ launchStrategy: "", pricingGuidelines: "", preferSmallQuickJobs: true, freePricingNoMinimum: true });
+    expect(mission.body.mission.autonomy).toMatch(/100,00\s€/);
     expect(JSON.stringify(mission.body)).not.toMatch(/scrypt|passphrase|hash/i);
   });
 });
