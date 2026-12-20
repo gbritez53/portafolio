@@ -95,7 +95,8 @@ async function orderOf(record: CheckoutRecord): Promise<Order> {
 
 const evidence = (record: CheckoutRecord) => (record.livemode ? "Stripe Checkout" : "Stripe Checkout en modo prueba: no cuenta como ingreso real.");
 /** Evidence of a confirmed Stripe row: the link mode plus the channel that found it (webhook or a query to Stripe). */
-const confirmedEvidence = (record: CheckoutRecord, channel: StripeChannel) => `${evidence(record)} ${PAYMENT_CONFIRMATION_LABELS[channel]}.`;
+const confirmedEvidence = (record: CheckoutRecord, channel: StripeChannel) =>
+  `${record.livemode ? `${evidence(record)}.` : evidence(record)} ${PAYMENT_CONFIRMATION_LABELS[channel]}.`;
 const isoFromUnix = (seconds: number) => new Date(seconds * 1000).toISOString();
 
 /**
