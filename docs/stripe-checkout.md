@@ -181,6 +181,7 @@ WEBAUTHN_ORIGINS=https://portafolio-git-feat-stripe-checkout-gbritez53s-projects
 | `InvalidStateError` | Esa passkey ya existe en el autenticador. |
 | `NotSupportedError` o `ConstraintError` | El autenticador no admite la verificación de usuario o el algoritmo pedido. |
 | `UnknownError` | El autenticador falló al crear o usar la passkey. |
+| `AbortError` | La operación se interrumpió antes de terminar. |
 | `TypeError` | Las opciones recibidas no son válidas. |
 | `WebAuthnUnavailable` | El navegador no ofrece WebAuthn en esta página. |
 
