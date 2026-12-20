@@ -19,11 +19,14 @@ Objective: server-sourced, always-visible environment identification for Gabriel
 - S10 Docs (docs/stripe-checkout.md): how it is determined, indicators, allowed operations, Vercel vars, registering Vera separately in Preview/Production, browser verification, server vs agent-side restrictions, permanent ChatGPT instructions for Vera.
 
 ## Tasks
-- [ ] T1 S1,S4,S5,S6 — environment profile + rules builder, /api/agent/me environment, unknown guard on agent writes, payment-link unknown guard, simulated payments follow sandboxOrders; tests. Route: inline (no Writer trigger: one dependent unit chain).
-- [ ] T2 S2,S3,S5,S8 — EnvironmentIndicator component, /admin and /dot integration via server props, Mission block; markup tests (react-dom/server, no DOM env). Route: inline.
-- [ ] T3 S7,S10 — documentation + Vera ChatGPT prompt. Route: inline.
+- [x] T1 S1,S4,S5,S6 — environment profile + rules builder, /api/agent/me environment, unknown guard on agent writes, payment-link unknown guard, simulated payments follow sandboxOrders; tests. Route: inline (no Writer trigger: one dependent unit chain). Commit dc5162b. RED observed (20 new tests: 9 failing + 2 files missing modules), GREEN 20/20.
+- [x] T2 S2,S3,S5,S8 — EnvironmentIndicator component, /admin and /dot integration via server props, Mission block; markup tests (react-dom/server, no DOM env). Route: inline. Commit ff1688f. RED not observed separately: component written before its tests (base would fail on missing module); 10/10 pass.
+- [x] T3 S7,S10 — documentation + Vera ChatGPT prompt. Route: inline.
 - [ ] T4 S1-S9 — independent verifier (Risk item 2). Route: delegated.
 
 ## Log
 - L1 (2026-12-20, user, verbatim request): see the conversation of 2026-12-20, message beginning "Quiero implementar un sistema automático de identificación del entorno de ejecución en el proyecto Diseño Creativo, tanto en el panel de administración de Gabriel (/admin) como en el espacio de trabajo de Vera (/dot)." The verbatim texts used as specs are quoted in S2 and in the rules builder (src/lib/server/agents/operating-environment.ts).
 - L2 Findings: simulated payments gate on `!import.meta.env.PROD` (blocked in Preview, contradicting S6); no explicit unknown guard; /admin and /dot are client:only islands without props; Astro 7 inlines VERCEL_ENV at build, so each deployment's environment is fixed by its build; no DOM test env (tests are .test.ts in node).
+- L3 Decisions: contradictory `development` on a production build → unknown; unknown blocks agent writes except POST interventions and DELETE session (login/invitation stay public); generatePaymentLink also refuses in unknown; simulated payments follow `sandboxOrders` (now allowed in Preview, never in Production/unknown); `allowExternalCommunications` is a conduct policy (production only) since the server sends nothing; `allowRealPayments` needs Production + live_configured. Indicator value comes from the Astro page (server) as a prop; unknown is the fallback for any unexpected value.
+- L4 Checks: full suite 623 tests, only the known intermittent 5 s timeout in auth.test.ts rate-limit test under parallel load (passes alone, 20/20); tsc 0. Shared-DB separation cannot be verified by code (documented, §9).
+

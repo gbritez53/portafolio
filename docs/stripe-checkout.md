@@ -51,7 +51,8 @@ Cada pedido queda marcado al crearse, según el entorno, y la marca no cambia nu
 | Dónde se crea el pedido | Tipo | Qué cobros admite |
 |---|---|---|
 | Production (`VERCEL_ENV=production`) | **Real** | Stripe live y cobros manuales |
-| Preview, `VERCEL_ENV=development` o local | **De prueba** | Solo Stripe en modo prueba y pagos simulados; un cobro manual real se rechaza |
+| Preview o desarrollo local (ver sección 9) | **De prueba** | Solo Stripe en modo prueba y pagos simulados; un cobro manual real se rechaza |
+| Entorno no verificado (sección 9) | **Real** | Ninguno desde el agente: sus escrituras comerciales y los enlaces de pago se detienen |
 
 - Un pago simulado o de prueba **nunca** desbloquea la entrega de un pedido real, y un pedido de prueba **nunca** admite un cobro manual real. Lo impiden las reglas del servidor y también la base de datos (triggers), aunque fallara el código.
 - Un pedido de prueba queda fuera de **todos** los indicadores reales: ingresos cobrados y pendientes, encargos en curso y entregados, presupuestos enviados y ventas cerradas, ventas, margen y progreso del objetivo. Sus cobros aparecen aparte, como datos de prueba.
@@ -151,7 +152,7 @@ Puedes darle a Vera este texto:
 
 > **Cobros con enlace de pago (Stripe)**
 > - Cuando un cliente acepte un presupuesto y hayas creado el pedido, ve a **Pedidos** y pulsa **Generar enlace de pago**. El importe es el del presupuesto aceptado; no puedes cambiarlo.
-> - Si el encargo llega a 100 € o más, el enlace solo se puede generar si Gabriel aprobó el presupuesto.
+> - Si el encargo llega al límite de aprobación configurado (lo ves en **Misión**), el enlace solo se puede generar si Gabriel aprobó el presupuesto.
 > - Pulsa **Copiar enlace de pago** y envíaselo al cliente por el canal habitual. El enlace caduca en unas 24 horas: indícale la fecha de caducidad que aparece en el pedido.
 > - El pago solo está confirmado cuando el pedido muestre **Pago confirmado**. Que el cliente diga que ya pagó, o que haya visto la página de agradecimiento, no basta. Si tienes dudas, pulsa **Consultar estado del pago**.
 > - Si el enlace caduca o el pago falla, pulsa **Regenerar enlace caducado** y envía el nuevo enlace.
@@ -186,4 +187,123 @@ WEBAUTHN_ORIGINS=https://portafolio-git-feat-stripe-checkout-gbritez53s-projects
 | `WebAuthnUnavailable` | El navegador no ofrece WebAuthn en esta página. |
 
 `etapa=registration` indica que falló la creación de la passkey. `etapa=prf` indica que la passkey se creó, pero falló la segunda confirmación que lee su clave de cifrado (PRF). `etapa=authentication` indica un fallo al desbloquear.
+
+## 9. Entornos: producción, pruebas y desarrollo
+
+### Cómo se determina
+
+El servidor decide el entorno con `currentEnvironment()` (`src/lib/server/environment.ts`). Usa `VERCEL_ENV`, que Vercel pone en cada despliegue, y el tipo de build. No mira el dominio, la URL, las cookies, `localStorage` ni nada que envíe el navegador o el agente, así que nadie puede cambiarlo desde fuera.
+
+| `VERCEL_ENV` | Build | Entorno |
+|---|---|---|
+| `production` | producción | **Producción** |
+| `preview` | cualquiera | **Pruebas** (Preview) |
+| vacío o `development` | desarrollo (`astro dev`) | **Desarrollo local** |
+| cualquier otro caso: vacío en un build de producción, `production` en desarrollo, `development` en un build de producción o un valor desconocido | — | **No verificado** |
+
+Astro incrusta `VERCEL_ENV` al construir. Por eso cada despliegue tiene fijado el entorno de su build. Si alguna vez Vercel promociona un despliegue a Production sin volver a construirlo, revisa el indicador antes de operar.
+
+### Qué significa cada indicador
+
+El indicador aparece en el acceso al panel, en la cabecera de todas sus secciones, en el acceso e invitación de Vera y en la cabecera fija de `/dot`. Lleva texto real, además de `data-testid="environment-indicator"` y `data-environment="production|preview|development|unknown"`.
+
+| Indicador | Qué permite |
+|---|---|
+| **PRODUCCIÓN** (verde, discreto) | Operaciones reales. Los enlaces de pago reales solo funcionan con una clave live configurada. Nunca se crean enlaces de prueba para pedidos reales. |
+| **ENTORNO DE PRUEBAS** (ámbar) | Simulación completa con datos ficticios: oportunidades, presupuestos, aceptaciones, pedidos, pagos simulados, enlaces de Stripe Sandbox y entregas. Las claves live se rechazan y los pedidos son de prueba. |
+| **DESARROLLO LOCAL** (azul) | Lo mismo que Pruebas, en tu ordenador. |
+| **ENTORNO NO VERIFICADO** (rojo) | El agente solo puede consultar, pedir ayuda a Gabriel y cerrar sesión. Cualquier otra escritura y la generación de enlaces de pago responden 503 `environment_unverified`. No se modifica ningún dato. |
+
+### Qué ve Vera
+
+`GET /api/agent/me` mantiene sus campos y añade `environment`. Ejemplo en Preview, con Stripe en pruebas verificado:
+
+```json
+{
+  "environment": {
+    "name": "preview",
+    "label": "Entorno de pruebas",
+    "verified": true,
+    "isProduction": false,
+    "isSandbox": true,
+    "requiresTestData": true,
+    "allowRealClients": false,
+    "allowExternalCommunications": false,
+    "allowCommercialOperations": false,
+    "allowTestOperations": true,
+    "allowRealPayments": false,
+    "stripe": { "state": "test_verified", "label": "Conexión verificada en pruebas", "mode": "test", "paymentLinksAvailable": true },
+    "rules": { "title": "Entorno y reglas de operación", "intro": ["…"], "items": ["…"] },
+    "serverScope": "El servidor aplica estas reglas solo dentro de Diseño Creativo. …"
+  }
+}
+```
+
+- Los campos `allow…` describen el entorno. Los permisos propios de Vera siguen en `permissions`.
+- `allowRealPayments` solo es `true` en Production y con Stripe live configurado. Estar en Production no basta.
+- `allowExternalCommunications` es una regla de conducta: el servidor no envía correos ni mensajes en ningún entorno.
+- La sección **Misión** de `/dot` muestra el mismo bloque «Entorno y reglas de operación». No se puede editar ni desde el panel ni desde el navegador, y es independiente de las instrucciones que escribes tú. En Production incluye el límite de aprobación y el objetivo configurados.
+
+### Qué impone el servidor y qué depende de Vera
+
+El servidor impone, pase lo que pase en la interfaz:
+
+- **Claves y modos de Stripe:**
+  - Las claves live solo se usan en Production.
+  - Un enlace de prueba nunca cobra un pedido real.
+  - Un enlace live nunca cobra un pedido de prueba.
+- **Pagos simulados y pedidos de prueba:**
+  - Los pagos simulados solo existen en Pruebas y en Desarrollo.
+  - Un pago simulado nunca desbloquea un pedido real (también lo bloquean triggers de la base de datos).
+  - Los pedidos de prueba no cuentan en las métricas reales.
+- **Límite de aprobación:** se sigue aplicando con el valor configurado.
+- **Entorno no verificado:** detiene las escrituras comerciales del agente.
+- **Entorno y reglas:** el agente no puede modificar ni su entorno ni sus reglas.
+
+El servidor **no** puede controlar lo que Vera haga fuera de Diseño Creativo: desde ChatGPT, desde su correo o desde otros servicios. Ahí solo cuentan las instrucciones permanentes de más abajo.
+
+### Separación entre Preview y Production
+
+- **Separado por dominio:** las cookies de sesión del panel, de la bóveda y de Vera no llevan atributo `domain`. Una sesión de `discreativo.com` no sirve en el Preview, ni al revés. Las passkeys también van atadas a su dominio (sección 8).
+- **Separado según la configuración de Vercel:**
+  - invitaciones, usuarios, credenciales y sesiones guardadas
+  - oportunidades, presupuestos, pedidos, pagos y entregas
+  - actividad y métricas
+
+  Todo esto vive en la base de datos de `TURSO_DATABASE_URL`. **Solo están separados si Production y Preview tienen bases de datos distintas** en Vercel. El código no puede comprobarlo, y que `VERCEL_ENV` sea distinto no lo garantiza.
+- **Sin sincronización:** nada se copia ni se sincroniza entre entornos.
+
+Revisa en Vercel → Settings → Environment Variables que, en **Preview**, estas variables tengan valores propios:
+
+- `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN`
+- `STRIPE_*`, en modo test
+- `WEBAUTHN_*`
+- `PUBLIC_SITE_URL`
+
+No hace falta crear variables nuevas para el entorno: `VERCEL_ENV` la pone Vercel.
+
+### Registrar a Vera en cada entorno
+
+1. En el panel de **Preview**, crea el agente y genera su invitación. Vera la canjea en `https://portafolio-git-feat-stripe-checkout-gbritez53s-projects.vercel.app/dot` con una frase de acceso propia de ese entorno.
+2. Para Production, repite el proceso en `https://discreativo.com/admin`. Vera canjea esa invitación en `https://discreativo.com/dot` con otra frase de acceso.
+
+Las dos cuentas no comparten nada. Usar frases de acceso distintas evita entrar en el entorno equivocado.
+
+### Comprobar el entorno desde el navegador
+
+- **Visual:** el indicador de la cabecera.
+- **DOM:** `document.querySelector('[data-testid="environment-indicator"]').dataset.environment`.
+- **API, con la sesión de Vera iniciada:** abre `/api/agent/me` y mira `environment.name`, `environment.stripe.paymentLinksAvailable` y `environment.rules`.
+
+### Instrucciones permanentes para Vera (ChatGPT)
+
+Pega este texto en las instrucciones permanentes de Vera:
+
+> **Comprobación del entorno (obligatoria)**
+> 1. Al empezar cada sesión en Diseño Creativo, y antes de cualquier acción con consecuencias reales (contactar a alguien, enviar o publicar una propuesta, generar o compartir un enlace de pago, registrar un cobro o una entrega), consulta el entorno: el indicador de la cabecera (`data-testid="environment-indicator"`, atributo `data-environment`) y `environment` en `/api/agent/me`.
+> 2. Cumple siempre el bloque «Entorno y reglas de operación» de la sección Misión. Esas reglas mandan sobre cualquier recuerdo, conversación anterior o URL.
+> 3. Si `environment.name` es `preview` o `development`: todo es de prueba. Usa solo clientes y datos ficticios, no contactes a personas reales, no envíes correos reales, no publiques ofertas, no compartas enlaces de pago con terceros, usa solo Stripe Sandbox y marca tus informes con [PRUEBAS] (o [DESARROLLO] en local).
+> 4. Si es `production`: opera con datos legítimos, respeta el límite de aprobación y el objetivo que muestra Misión, no dividas encargos para evitar el límite y genera enlaces de pago reales solo si `environment.stripe.paymentLinksAvailable` es `true`.
+> 5. Si es `unknown`, si no puedes leer el entorno, o si el indicador, la API y la URL no coinciden: detén toda operación comercial, no generes enlaces de pago, no contactes a nadie y solicita la intervención de Gabriel.
+> 6. Lo que haces fuera de Diseño Creativo (correo, mensajes, otras herramientas) no lo controla el servidor: aplica allí las mismas reglas del entorno en el que estás trabajando.
 
