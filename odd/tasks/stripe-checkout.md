@@ -16,6 +16,7 @@ The full verbatim request is in `odd/tasks/stripe-checkout-request.md` (L1). Eac
 - **S8 Public pages**: request §8, `/pago/exito` and `/pago/cancelado`. The success page distinguishes confirmed from pending. No private data is exposed.
 - **S9 Env**: request §9. `STRIPE_SECRET_KEY= STRIPE_WEBHOOK_SECRET= STRIPE_MODE=test PUBLIC_SITE_URL=`. Keys are validated against the selected mode. No secrets reach the frontend or logs.
 - **S10 Tests**: request §10 lists 16 cases. Vitest with a fake Stripe gateway. Plus an end-to-end guide for the Stripe Sandbox and Stripe CLI.
+- **S12 Hardening before main** (2026-12-20, verbatim): "1. Impedir que un pago simulado pueda desbloquear la entrega de un pedido real, tanto en la lógica de negocio como en SQL. 2. Diferenciar explícitamente los entornos mediante VERCEL_ENV. Bloquear las claves live fuera de Production. 3. Mantener la posibilidad de probar Stripe en sandbox sin afectar pedidos reales ni ingresos. 4. Corregir /pago/exito para mostrar correctamente los pagos fallidos. 5. Eliminar únicamente la línea duplicada de PUBLIC_SITE_URL en .env.example, conservando la declaración original. 6. Añadir tests de regresión y ejecutar todos los tests y el typecheck." "No hagas build, push ni merge todavía."
 - **S11 Constraints**: request §11, verbatim. Plus the standing Agentes constraints (`odd/tasks/agentes.md` S-security) and "Conserva las funcionalidades existentes".
 
 ## Decisions
@@ -33,13 +34,15 @@ The full verbatim request is in `odd/tasks/stripe-checkout-request.md` (L1). Eac
 - **D5 Manual-payment coordination.** Before Gabriel records a manual or simulated payment, open sessions for that order are expired in Stripe. A `processing` (async) session blocks a manual payment with 409.
 - **D6 Modes.**
   - `STRIPE_MODE` defaults to `test`.
-  - `live` requires an `sk_live_`/`rk_live_` key **and** a production runtime (`import.meta.env.PROD`); otherwise the integration reports a configuration error and refuses to create links. So nothing charges real money locally, and live is never enabled automatically.
+  - `live` requires an `sk_live_`/`rk_live_` key **and** Vercel Production (`VERCEL_ENV=production` plus a production build, see D9; before S12 it was `import.meta.env.PROD`); otherwise the integration reports a configuration error and refuses to create links. So nothing charges real money locally, and live is never enabled automatically.
   - Each key prefix must match its mode. The webhook secret must start with `whsec_`.
   - An event whose `livemode` differs from the mode is ignored (200, no state change).
 - **D7 Vera's link states** come from the session row plus the payments.
   - "Enlace generado" means an open session not yet copied. "Esperando pago" means an open session that Vera copied (`shared_at`).
   - The extra state "Requiere revisión de Gabriel" covers a mismatch or a duplicate.
 - **D8 No taxes on Checkout** (`automatic_tax` off). Tax treatment stays in Autónomo, as before. The Stripe fee is stored and shown, and subtracted from the margin of Stripe sales only.
+
+- **D9 Real vs test orders (S12).** `agent_orders.sandbox` (additive `ALTER ... ADD COLUMN ... DEFAULT 0`, an exception to D2; existing orders become real, the safe side). It is set once at creation from the environment and is immutable (trigger). Orders are test orders only when `VERCEL_ENV` is `preview` or `development`, or when it is unset in a dev build (local). Live mode needs `VERCEL_ENV=production` **and** a production build. SQL triggers: a simulated payment cannot be inserted for a real order; a checkout link's mode must match the order (test link only for a test order, live link only for a real one); a real order cannot become `delivered` without real (non-simulated) payments covering it. Business logic mirrors each rule; for a real order, `orderPaymentStatus` ignores simulated payments.
 
 ## Tasks
 
@@ -52,6 +55,8 @@ The full verbatim request is in `odd/tasks/stripe-checkout-request.md` (L1). Eac
 | T5 | S7 | delegated writer (parallel with T4, disjoint surfaces) | done (17+7+1 tests) | 4e35930 |
 | T6 | S8 S9 S10 | inline | done (3 tests) | 656b831 |
 | T7 | all | delegated verifier (high risk: items 2, 4, 5) | done (2 blockers fixed, 5 regression tests) | 838abf6 |
+| T8 | S12.1-3 S12.6 | inline | done (RED 13/14 observed; 14 new + 1 unit test; 7 tests adapted to VERCEL_ENV) | 53ae57c |
+| T9 | S12.4-6 | inline | done (RED observed; 1 test) | 777f208 |
 
 The tasks in order:
 - **T1**: install the `stripe` SDK, add the config and mode validation, the gateway port (real adapter plus a fake for tests), and the new tables.
@@ -61,6 +66,8 @@ The tasks in order:
 - **T5**: the admin integration status and verification, plus the payment references and fees in Pedidos and Ventas.
 - **T6**: the `/pago/exito` and `/pago/cancelado` pages, `.env.example`, and the Stripe Sandbox/CLI guide.
 - **T7**: an independent verification of every spec.
+- **T8**: test vs real orders (D9), `VERCEL_ENV` environment gate, SQL triggers, regression tests, docs.
+- **T9**: `/pago/exito` failed state, remove the duplicated `.env.example` line, full suite and typecheck.
 
 ## API contract for the UI (T4/T5)
 
@@ -101,3 +108,6 @@ The tasks in order:
     - Pending refunds are skipped.
     - `PROD` is true on preview deploys.
     - An uncommitted user edit to `.env.example` was left untouched.
+- **L5** (2026-12-20, user, verbatim): "Antes de integrar Stripe en main, quiero que corrijas lo siguiente: 1. Impedir que un pago simulado pueda desbloquear la entrega de un pedido real, tanto en la lógica de negocio como en SQL. 2. Diferenciar explícitamente los entornos mediante VERCEL_ENV. Bloquear las claves live fuera de Production. 3. Mantener la posibilidad de probar Stripe en sandbox sin afectar pedidos reales ni ingresos. 4. Corregir /pago/exito para mostrar correctamente los pagos fallidos. 5. Eliminar únicamente la línea duplicada de PUBLIC_SITE_URL en .env.example, conservando la declaración original. 6. Añadir tests de regresión y ejecutar todos los tests y el typecheck. No hagas build, push ni merge todavía. Entregame un resumen de los resultados." Added S12, D9, T8-T9.
+  - T8/T9 evidence: npm test 63 files, 558 tests passed; tsc 0 errors. `.env.example` is back to its committed content plus the comment update (line 3 `PUBLIC_SITE_URL=` kept). `/pago/exito`: failed → "Pago no completado"; expired/canceled → generic copy. Independent verifier launched (risk items 1, 2, 5).
+  - Verifier (S12): all 6 items PASS, no blockers. Upgrade path from the baseline schema checked (column added, 5 triggers, legacy simulated-paid order shows unpaid). Advisories, not fixed (pre-existing at baseline): A1 test orders count in pending income and job counts; A2 a manual payment on a test order counts as real income; A3 legacy orders paid with simulated/test money get stuck after the upgrade; A4 raw SQL (amount_cents=0 in the same UPDATE, INSERT of a delivered row) bypasses the delivery trigger, no app path does it; A5 Production with STRIPE_MODE=test creates no links, and a local `astro preview` is "unknown". Docs corrected so they no longer overstate A1/A2. Scratch and worktrees removed.

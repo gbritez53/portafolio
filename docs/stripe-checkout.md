@@ -49,10 +49,10 @@ Cada pedido queda marcado al crearse, según el entorno, y la marca no cambia nu
 | Dónde se crea el pedido | Tipo | Qué cobros admite |
 |---|---|---|
 | Production (`VERCEL_ENV=production`) | **Real** | Stripe live y cobros manuales |
-| Preview, `VERCEL_ENV=development` o local | **De prueba** | Stripe en modo prueba y pagos simulados |
+| Preview, `VERCEL_ENV=development` o local | **De prueba** | Stripe en modo prueba y pagos simulados (un cobro manual también se acepta y sí cuenta como ingreso real) |
 
 - Un pago simulado o de prueba **nunca** desbloquea la entrega de un pedido real. Lo impiden las reglas del servidor y también la base de datos (triggers), aunque fallara el código.
-- Por eso las pruebas con el sandbox de Stripe se hacen en local o en un despliegue Preview: los pedidos que se crean allí son de prueba y no tocan pedidos reales ni ingresos.
+- Por eso las pruebas con el sandbox de Stripe se hacen en local o en un despliegue Preview: los pedidos que se crean allí son de prueba, no tocan pedidos reales y sus pagos de prueba nunca suman a los ingresos. Si ese entorno usa la base de datos de producción, los pedidos de prueba sí aparecen en los contadores de encargos y en los ingresos pendientes; usa una base local (`TURSO_DATABASE_URL=file:local-agents.db`) para evitarlo.
 - En Production con `STRIPE_MODE=test`, Vera no puede generar enlaces para los pedidos reales: el panel responde que los enlaces de prueba solo sirven para pedidos de prueba.
 - Si falta algo, **Agentes → Configuración → Integraciones** lo marca como *Error de configuración* y nombra la variable, nunca su valor.
 
