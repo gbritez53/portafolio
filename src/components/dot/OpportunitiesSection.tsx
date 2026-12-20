@@ -5,7 +5,7 @@ import type { DotWorkspace } from "@/hooks/useDotWorkspace";
 import { createOpportunity, updateOpportunity } from "@/lib/dot-api";
 import { formatCents, formatDateTime, formatDay, isHttpLink, parseEurosToCents } from "@/lib/dot/format";
 import {
-  Badge, cardClass, EmptyState, Field, FormFeedback, inputClass, optionsFrom, primaryButtonClass, secondaryButtonClass, Section, Select, textareaClass,
+  Badge, cardClass, Disclosure, EmptyState, Field, FormFeedback, inputClass, optionsFrom, primaryButtonClass, secondaryButtonClass, Section, Select, textareaClass,
 } from "@/components/dot/ui";
 import {
   LEVEL_LABELS, OPPORTUNITY_ORIGIN_LABELS, OPPORTUNITY_STATUS_LABELS, OPPORTUNITY_STATUSES,
@@ -191,20 +191,26 @@ export function OpportunitiesSection({ workspace, opportunities }: { workspace: 
                   </div>
                   <Badge tone={STATUS_TONE[opportunity.status]}>Estado: {OPPORTUNITY_STATUS_LABELS[opportunity.status]}</Badge>
                 </header>
-                <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-                  <dt className="font-bold text-[var(--muted-strong)]">Origen</dt><dd className="font-semibold">{OPPORTUNITY_ORIGIN_LABELS[opportunity.origin]}</dd>
-                  <dt className="font-bold text-[var(--muted-strong)]">Canal</dt><dd className="font-semibold">{opportunity.channel || "—"}</dd>
-                  <dt className="font-bold text-[var(--muted-strong)]">Estimado</dt><dd className="font-semibold">{opportunity.estimatedCents === null ? "—" : formatCents(opportunity.estimatedCents)}</dd>
-                  <dt className="font-bold text-[var(--muted-strong)]">Dificultad / prioridad</dt><dd className="font-semibold">{LEVEL_LABELS[opportunity.difficulty]} / {LEVEL_LABELS[opportunity.priority]}</dd>
-                  <dt className="font-bold text-[var(--muted-strong)]">Detectada</dt><dd className="font-semibold">{formatDateTime(opportunity.detectedAt)}</dd>
-                  <dt className="font-bold text-[var(--muted-strong)]">Próximo seguimiento</dt><dd className="font-semibold">{formatDay(opportunity.nextFollowUp)}</dd>
-                </dl>
-                {opportunity.description && <p className="whitespace-pre-wrap text-sm font-semibold text-[var(--ink)]">{opportunity.description}</p>}
-                {isHttpLink(opportunity.url) && (
-                  <a href={opportunity.url} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-sm font-extrabold text-[var(--accent-text-strong)] underline">
-                    Abrir enlace de la oportunidad <ExternalLink aria-hidden className="size-3.5" />
-                  </a>
-                )}
+                <p className="text-sm font-semibold text-[var(--muted-strong)]">
+                  Estimado: <strong className="tabular-nums text-[var(--ink)]">{opportunity.estimatedCents === null ? "—" : formatCents(opportunity.estimatedCents)}</strong>
+                  {" · "}Próximo seguimiento: <strong className="text-[var(--ink)]">{formatDay(opportunity.nextFollowUp)}</strong>
+                </p>
+                <Disclosure id={`oportunidad-${opportunity.id}-detalles`} summary="Ver detalles">
+                  <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+                    <dt className="font-bold text-[var(--muted-strong)]">Origen</dt><dd className="font-semibold">{OPPORTUNITY_ORIGIN_LABELS[opportunity.origin]}</dd>
+                    <dt className="font-bold text-[var(--muted-strong)]">Canal</dt><dd className="font-semibold">{opportunity.channel || "—"}</dd>
+                    <dt className="font-bold text-[var(--muted-strong)]">Estimado</dt><dd className="font-semibold">{opportunity.estimatedCents === null ? "—" : formatCents(opportunity.estimatedCents)}</dd>
+                    <dt className="font-bold text-[var(--muted-strong)]">Dificultad / prioridad</dt><dd className="font-semibold">{LEVEL_LABELS[opportunity.difficulty]} / {LEVEL_LABELS[opportunity.priority]}</dd>
+                    <dt className="font-bold text-[var(--muted-strong)]">Detectada</dt><dd className="font-semibold">{formatDateTime(opportunity.detectedAt)}</dd>
+                    <dt className="font-bold text-[var(--muted-strong)]">Próximo seguimiento</dt><dd className="font-semibold">{formatDay(opportunity.nextFollowUp)}</dd>
+                  </dl>
+                  {opportunity.description && <p className="whitespace-pre-wrap text-sm font-semibold text-[var(--ink)]">{opportunity.description}</p>}
+                  {isHttpLink(opportunity.url) && (
+                    <a href={opportunity.url} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-sm font-extrabold text-[var(--accent-text-strong)] underline">
+                      Abrir enlace de la oportunidad <ExternalLink aria-hidden className="size-3.5" />
+                    </a>
+                  )}
+                </Disclosure>
                 <UpdateOpportunityForm opportunity={opportunity} workspace={workspace} />
               </article>
             </li>

@@ -8,7 +8,7 @@ import { deliveryBlock, parseWholeNumber } from "@/lib/dot/rules";
 import { paymentBlockVisible } from "@/lib/dot/payment-link";
 import { PaymentLinkPanel } from "@/components/dot/PaymentLinkPanel";
 import {
-  Badge, Callout, cardClass, EmptyState, Field, FormFeedback, inputClass, optionsFrom, primaryButtonClass, Progress, secondaryButtonClass, Section, Select, textareaClass,
+  Badge, Callout, cardClass, Disclosure, EmptyState, Field, FormFeedback, inputClass, optionsFrom, primaryButtonClass, Progress, secondaryButtonClass, Section, Select, textareaClass,
 } from "@/components/dot/ui";
 import { ORDER_PAYMENT_STATUS_LABELS, ORDER_WORK_STATUS_LABELS, SIMULATED_LABEL, type Order, type Quote } from "@/types/agents";
 
@@ -162,7 +162,7 @@ function OrderCard({ order, workspace }: { order: Order; workspace: DotWorkspace
       <header className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h3 id={`${prefix}-titulo`} className="text-lg font-extrabold text-[var(--ink)]">{order.code} · {order.clientName}</h3>
-          <p className="text-sm font-semibold text-[var(--muted-strong)]">{order.service || "Servicio sin indicar"} · {formatCents(order.amountCents)}</p>
+          <p className="text-sm font-semibold text-[var(--muted-strong)]">{order.service || "Servicio sin indicar"} · <strong className="tabular-nums text-[var(--ink)]">{formatCents(order.amountCents)}</strong></p>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {order.sandbox && <Badge tone="warning"><FlaskConical aria-hidden className="size-3.5" /> Pedido de prueba</Badge>}
@@ -170,6 +170,10 @@ function OrderCard({ order, workspace }: { order: Order; workspace: DotWorkspace
           <Badge tone={paid ? "success" : "warning"}><CircleDollarSign aria-hidden className="size-3.5" /> Cobro: {ORDER_PAYMENT_STATUS_LABELS[order.paymentStatus]}</Badge>
         </div>
       </header>
+      <Progress id={`${prefix}-barra`} label="Progreso del trabajo" value={order.progressPercent} />
+      <p className="text-sm font-semibold text-[var(--muted-strong)]">
+        Entrega prevista: <strong className="text-[var(--ink)]">{formatDay(order.dueOn)}</strong> · Revisiones: {order.revisionsUsed} de {order.revisionsIncluded}
+      </p>
       <p id={`${prefix}-cobro`} className="text-sm font-semibold text-[var(--muted-strong)]">
         {paid
           ? "Cobro verificado por el servidor."
@@ -178,32 +182,34 @@ function OrderCard({ order, workspace }: { order: Order; workspace: DotWorkspace
       {order.sandbox && <Callout id={`${prefix}-prueba`} tone="warning" title="Pedido de prueba">No cuenta en tus ingresos, encargos ni objetivo. Solo admite pagos de prueba.</Callout>}
       {order.paymentSimulated && <Callout id={`${prefix}-simulado`} tone="warning" title="Cobro simulado">{SIMULATED_LABEL}</Callout>}
       {paymentBlockVisible(order) && <PaymentLinkPanel order={order} workspace={workspace} />}
-      <Progress id={`${prefix}-barra`} label="Progreso del trabajo" value={order.progressPercent} />
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
-        <dt className="font-bold text-[var(--muted-strong)]">Entrega prevista</dt><dd className="font-semibold">{formatDay(order.dueOn)}</dd>
-        <dt className="font-bold text-[var(--muted-strong)]">Revisiones</dt><dd className="font-semibold">{order.revisionsUsed} de {order.revisionsIncluded}</dd>
-        <dt className="font-bold text-[var(--muted-strong)]">Creado</dt><dd className="font-semibold">{formatDateTime(order.createdAt)}</dd>
-        <dt className="font-bold text-[var(--muted-strong)]">Entregado</dt><dd className="font-semibold">{formatDateTime(order.deliveredAt)}</dd>
-      </dl>
-      {order.progressNote && <p className="whitespace-pre-wrap text-sm font-semibold"><span className="font-extrabold">Nota de progreso:</span> {order.progressNote}</p>}
-      {order.deliveryNote && <p className="whitespace-pre-wrap text-sm font-semibold"><span className="font-extrabold">Nota de entrega:</span> {order.deliveryNote}</p>}
 
-      <section aria-labelledby={`${prefix}-entregables-titulo`}>
-        <h4 id={`${prefix}-entregables-titulo`} className="text-sm font-extrabold uppercase tracking-[0.1em] text-[var(--ink)]">Entregables ({order.deliverables.length})</h4>
-        {order.deliverables.length === 0 ? (
-          <p className="mt-1 text-sm font-semibold text-[var(--muted-strong)]">Sin entregables adjuntados.</p>
-        ) : (
-          <ul id={`${prefix}-entregables`} className="mt-1 space-y-1 text-sm font-semibold">
-            {order.deliverables.map((deliverable) => (
-              <li key={deliverable.id} id={`entregable-${deliverable.id}`}>
-                <span className="font-extrabold">{deliverable.name}</span> · {isHttpLink(deliverable.reference)
-                  ? <a href={deliverable.reference} target="_blank" rel="noopener noreferrer nofollow" className="break-all underline">{deliverable.reference}</a>
-                  : <span className="break-words">{deliverable.reference}</span>} · {formatDateTime(deliverable.createdAt)}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <Disclosure id={`${prefix}-detalles`} summary={`Ver detalles y entregables (${order.deliverables.length})`}>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+          <dt className="font-bold text-[var(--muted-strong)]">Entrega prevista</dt><dd className="font-semibold">{formatDay(order.dueOn)}</dd>
+          <dt className="font-bold text-[var(--muted-strong)]">Revisiones</dt><dd className="font-semibold">{order.revisionsUsed} de {order.revisionsIncluded}</dd>
+          <dt className="font-bold text-[var(--muted-strong)]">Creado</dt><dd className="font-semibold">{formatDateTime(order.createdAt)}</dd>
+          <dt className="font-bold text-[var(--muted-strong)]">Entregado</dt><dd className="font-semibold">{formatDateTime(order.deliveredAt)}</dd>
+        </dl>
+        {order.progressNote && <p className="whitespace-pre-wrap text-sm font-semibold"><span className="font-extrabold">Nota de progreso:</span> {order.progressNote}</p>}
+        {order.deliveryNote && <p className="whitespace-pre-wrap text-sm font-semibold"><span className="font-extrabold">Nota de entrega:</span> {order.deliveryNote}</p>}
+
+        <section aria-labelledby={`${prefix}-entregables-titulo`}>
+          <h4 id={`${prefix}-entregables-titulo`} className="text-sm font-extrabold uppercase tracking-[0.1em] text-[var(--ink)]">Entregables ({order.deliverables.length})</h4>
+          {order.deliverables.length === 0 ? (
+            <p className="mt-1 text-sm font-semibold text-[var(--muted-strong)]">Sin entregables adjuntados.</p>
+          ) : (
+            <ul id={`${prefix}-entregables`} className="mt-1 space-y-1 text-sm font-semibold">
+              {order.deliverables.map((deliverable) => (
+                <li key={deliverable.id} id={`entregable-${deliverable.id}`}>
+                  <span className="font-extrabold">{deliverable.name}</span> · {isHttpLink(deliverable.reference)
+                    ? <a href={deliverable.reference} target="_blank" rel="noopener noreferrer nofollow" className="break-all underline">{deliverable.reference}</a>
+                    : <span className="break-words">{deliverable.reference}</span>} · {formatDateTime(deliverable.createdAt)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </Disclosure>
 
       {open && (
         <div className="space-y-5 border-t border-[var(--line)] pt-3">

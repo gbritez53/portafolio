@@ -9,7 +9,8 @@ import { MissionSection } from "@/components/dot/MissionSection";
 import { OpportunitiesSection } from "@/components/dot/OpportunitiesSection";
 import { OrdersSection } from "@/components/dot/OrdersSection";
 import { QuotesSection } from "@/components/dot/QuotesSection";
-import { FormFeedback, secondaryButtonClass } from "@/components/dot/ui";
+import { PrioritiesStrip } from "@/components/dot/PrioritiesStrip";
+import { FormFeedback } from "@/components/dot/ui";
 import { EnvironmentIndicator } from "@/components/environment/EnvironmentIndicator";
 import { AGENT_STATUS_LABELS } from "@/types/agents";
 
@@ -23,12 +24,17 @@ const NAV = [
   { id: "actividad", label: "Actividad" },
 ];
 
+// Icon buttons of the sticky header: the text stays in the DOM (visible from sm, sr-only on mobile).
+const HEADER_BUTTON =
+  "inline-flex min-h-10 min-w-10 items-center justify-center gap-2 rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-2.5 text-sm font-extrabold text-[var(--ink)] transition hover:bg-[var(--surface-muted)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#c9f568] disabled:cursor-not-allowed disabled:opacity-50 sm:px-3";
+
 /** Espacio de trabajo de Dot: una sola pagina con secciones ancladas y un aviso global visible. */
 export function DotWorkspaceView({ session, environment }: { session: DotSession; environment?: string }) {
   const workspace = useDotWorkspace(session.expire);
   const { data, notice } = workspace;
   const [logoutError, setLogoutError] = useState("");
-  const agentName = data?.me.agent.displayName ?? "Dot";
+  // Commercial name (Vera) for people; the internal id and handle stay unchanged.
+  const agentName = data?.me.agent.label || data?.me.agent.displayName || "Dot";
 
   async function onLogout() {
     setLogoutError("");
@@ -42,29 +48,29 @@ export function DotWorkspaceView({ session, environment }: { session: DotSession
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-20 border-b border-[var(--line)] bg-[var(--paper)]/95 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div>
-            <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-[var(--muted-strong)]">Diseño Creativo · Espacio de trabajo</p>
-            <h1 className="font-[var(--font-display)] text-2xl font-bold tracking-tight text-[var(--ink)]">
-              {agentName}
-              {data && <span id="dot-estado-agente" className="ml-2 align-middle text-sm font-extrabold text-[var(--muted-strong)]">({AGENT_STATUS_LABELS[data.me.agent.status]})</span>}
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-4 py-2">
+          <div className="min-w-0">
+            <p className="hidden text-[0.65rem] font-extrabold uppercase tracking-[0.16em] text-[var(--muted-strong)] sm:block">Diseño Creativo · Espacio de trabajo</p>
+            <h1 className="truncate font-[var(--font-display)] text-lg font-bold tracking-tight text-[var(--ink)] sm:text-xl">
+              <span className="sr-only">Espacio de trabajo de </span>{agentName}
+              {data && <span id="dot-estado-agente" className="ml-2 align-middle text-xs font-extrabold text-[var(--muted-strong)]">({AGENT_STATUS_LABELS[data.me.agent.status]})</span>}
             </h1>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <EnvironmentIndicator environment={environment} />
-            <button id="dot-recargar" type="button" onClick={() => void workspace.reload()} disabled={workspace.loading} className={secondaryButtonClass}>
-              <RefreshCw aria-hidden className={`size-4 ${workspace.loading ? "animate-spin" : ""}`} /> {workspace.loading ? "Cargando…" : "Recargar datos"}
+            <button id="dot-recargar" type="button" onClick={() => void workspace.reload()} disabled={workspace.loading} className={HEADER_BUTTON}>
+              <RefreshCw aria-hidden className={`size-4 ${workspace.loading ? "animate-spin" : ""}`} /> <span className="sr-only sm:not-sr-only">{workspace.loading ? "Cargando…" : "Recargar datos"}</span>
             </button>
-            <button id="dot-logout" type="button" onClick={() => void onLogout()} className={secondaryButtonClass}>
-              <LogOut aria-hidden className="size-4" /> Cerrar sesión
+            <button id="dot-logout" type="button" onClick={() => void onLogout()} className={HEADER_BUTTON}>
+              <LogOut aria-hidden className="size-4" /> <span className="sr-only sm:not-sr-only">Cerrar sesión</span>
             </button>
           </div>
         </div>
-        <nav id="dot-navegacion" aria-label="Secciones del espacio de trabajo" className="mx-auto w-full max-w-6xl overflow-x-auto px-4 pb-3">
+        <nav id="dot-navegacion" aria-label="Secciones del espacio de trabajo" className="mx-auto w-full max-w-6xl overflow-x-auto px-4 pb-2">
           <ul className="flex gap-2">
             {NAV.map((item) => (
               <li key={item.id}>
-                <a id={`dot-nav-${item.id}`} href={`#${item.id}`} className="inline-flex min-h-9 items-center whitespace-nowrap rounded-full border border-[var(--line)] bg-[var(--surface)] px-3 text-xs font-extrabold text-[var(--ink)] transition hover:bg-[var(--surface-muted)] focus-visible:outline-3 focus-visible:outline-[#c9f568]">
+                <a id={`dot-nav-${item.id}`} href={`#${item.id}`} className="inline-flex min-h-8 items-center whitespace-nowrap rounded-full border border-[var(--line)] bg-[var(--surface)] px-3 text-xs font-extrabold text-[var(--ink)] transition hover:bg-[var(--surface-muted)] focus-visible:outline-3 focus-visible:outline-[#c9f568]">
                   {item.label}
                 </a>
               </li>
@@ -89,7 +95,7 @@ export function DotWorkspaceView({ session, environment }: { session: DotSession
         </div>
       </header>
 
-      <main id="dot-espacio" className="mx-auto w-full max-w-6xl space-y-12 px-4 py-6">
+      <main id="dot-espacio" className="mx-auto w-full max-w-6xl space-y-10 px-4 py-5">
         {logoutError && <FormFeedback id="dot-logout" error={logoutError} success="" />}
         {workspace.loadError && (
           <FormFeedback id="dot-carga" error={`${workspace.loadError} Pulsa «Recargar datos» para intentarlo de nuevo.`} success="" />
@@ -99,6 +105,7 @@ export function DotWorkspaceView({ session, environment }: { session: DotSession
         ) : (
           <>
             <p id="dot-actualizado" className="text-xs font-bold text-[var(--muted-strong)]">Datos cargados del servidor: {formatDateTime(workspace.loadedAt)}</p>
+            <PrioritiesStrip quotes={data.quotes} orders={data.orders} interventions={data.interventions} />
             <MissionSection me={data.me} />
             <OpportunitiesSection workspace={workspace} opportunities={data.opportunities} />
             <QuotesSection workspace={workspace} quotes={data.quotes} opportunities={data.opportunities} thresholdCents={data.me.mission.approvalThresholdCents} />

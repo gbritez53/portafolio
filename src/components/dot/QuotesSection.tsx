@@ -1,13 +1,14 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Lock, Pencil } from "lucide-react";
+import { Download, FileText, Lock, Pencil } from "lucide-react";
 import { useDotForm } from "@/hooks/useDotForm";
 import type { DotWorkspace } from "@/hooks/useDotWorkspace";
 import { quoteAction, type QuoteActionInput } from "@/lib/dot-api";
 import { formatCents, formatDateTime, isHttpLink } from "@/lib/dot/format";
 import { availableQuoteActions, sendBlock } from "@/lib/dot/rules";
+import { quotePdfUrl } from "@/lib/agents/quote-pdf-url";
 import { QuoteEditor } from "@/components/dot/QuoteEditor";
 import {
-  Badge, Callout, cardClass, EmptyState, Field, FormFeedback, inputClass, optionsFrom, primaryButtonClass, secondaryButtonClass, Section, Select, textareaClass,
+  Badge, Callout, cardClass, Disclosure, EmptyState, Field, FormFeedback, inputClass, optionsFrom, primaryButtonClass, secondaryButtonClass, Section, Select, textareaClass,
 } from "@/components/dot/ui";
 import {
   APPROVAL_DECISION_LABELS, QUOTE_APPROVAL_STATE_LABELS, QUOTE_STATUS_LABELS, type Opportunity, type Quote, type QuoteStatus,
@@ -17,6 +18,13 @@ const STATUS_TONE: Record<QuoteStatus, "neutral" | "accent" | "success" | "dange
   draft: "neutral", pending_approval: "warning", approved: "success", changes_requested: "warning",
   rejected: "danger", sent: "accent", accepted: "success", cancelled: "danger",
 };
+
+/** Titulo breve: la primera linea, o la primera linea del alcance si no hay lineas con descripcion. */
+function shortTitle(quote: Quote): string {
+  const first = quote.items.find((item) => item.description.trim())?.description ?? quote.scope;
+  const line = first.split("\n")[0].trim();
+  return line.length > 90 ? `${line.slice(0, 89)}…` : line || "Sin descripción";
+}
 
 /** Formulario de una accion del presupuesto, plegado en un <details> nativo (teclado y lectores, sin hover). */
 function ActionForm({ id, title, submitLabel, disabled, quote, workspace, build, success, children, onReset }: {
@@ -147,19 +155,27 @@ function QuoteCard({ quote, opportunity, workspace, opportunities, quotes, thres
   return (
     <article id={prefix} aria-labelledby={`${prefix}-titulo`} className={`${cardClass} space-y-3`}>
       <header className="flex flex-wrap items-start justify-between gap-2">
-        <div>
+        <div className="min-w-0">
           <h3 id={`${prefix}-titulo`} className="text-lg font-extrabold text-[var(--ink)]">{quote.number} · {quote.clientName}</h3>
-          <p className="text-sm font-semibold text-[var(--muted-strong)]">
-            Oportunidad: {opportunity?.clientAlias ?? "—"} · Revisión {quote.revision} · Actualizado {formatDateTime(quote.updatedAt)}
-          </p>
+          <p id={`${prefix}-resumen`} className="truncate text-sm font-semibold text-[var(--muted-strong)]">{shortTitle(quote)}</p>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          <Badge tone={STATUS_TONE[quote.status]}>Estado: {QUOTE_STATUS_LABELS[quote.status]}</Badge>
-          <Badge tone={quote.approvalState === "approved" || quote.approvalState === "not_required" ? "success" : "warning"}>
-            {QUOTE_APPROVAL_STATE_LABELS[quote.approvalState]}
-          </Badge>
-        </div>
+        <p id={`${prefix}-importe`} className="text-xl font-extrabold tabular-nums text-[var(--ink)]"><span className="sr-only">Total: </span>{formatCents(quote.totalCents)}</p>
       </header>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Badge tone={STATUS_TONE[quote.status]}>Estado: {QUOTE_STATUS_LABELS[quote.status]}</Badge>
+        <Badge tone={quote.approvalState === "approved" || quote.approvalState === "not_required" ? "success" : "warning"}>
+          {QUOTE_APPROVAL_STATE_LABELS[quote.approvalState]}
+        </Badge>
+        <span className="text-xs font-bold text-[var(--muted-strong)]">Plazo {quote.deliveryDays} días · {quote.revisionsIncluded} revisiones · Revisión {quote.revision}</span>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <a id={`${prefix}-pdf`} href={quotePdfUrl("agent", quote.id, { revision: quote.revision })} target="_blank" rel="noopener noreferrer" className={secondaryButtonClass}>
+          <FileText aria-hidden className="size-4" /> Ver PDF<span className="sr-only"> de {quote.number}, revisión {quote.revision}</span>
+        </a>
+        <a id={`${prefix}-pdf-descargar`} href={quotePdfUrl("agent", quote.id, { revision: quote.revision, download: true })} rel="noopener noreferrer" className={secondaryButtonClass}>
+          <Download aria-hidden className="size-4" /> Descargar<span className="sr-only"> el PDF de {quote.number}, revisión {quote.revision}</span>
+        </a>
+      </div>
 
       {block.blocked && !closed && (
         <Callout id={`${prefix}-bloqueo`} tone="warning" title="Requiere la aprobación de Gabriel">
@@ -173,43 +189,47 @@ function QuoteCard({ quote, opportunity, workspace, opportunities, quotes, thres
         </p>
       )}
 
-      <div className="overflow-x-auto">
-        <table id={`${prefix}-lineas`} className="w-full min-w-[28rem] text-left text-sm">
-          <caption className="sr-only">Líneas del presupuesto {quote.number}</caption>
-          <thead className="text-xs uppercase tracking-[0.08em] text-[var(--muted-strong)]">
-            <tr><th scope="col" className="py-1.5 pr-3">Descripción</th><th scope="col" className="py-1.5 pr-3 text-right">Cantidad</th><th scope="col" className="py-1.5 pr-3 text-right">Precio</th><th scope="col" className="py-1.5 text-right">Importe</th></tr>
-          </thead>
-          <tbody className="divide-y divide-[var(--line)] font-semibold">
-            {quote.items.map((item, index) => (
-              <tr key={index}>
-                <td className="py-1.5 pr-3">{item.description}</td>
-                <td className="py-1.5 pr-3 text-right tabular-nums">{item.quantity}</td>
-                <td className="py-1.5 pr-3 text-right tabular-nums">{formatCents(item.unitCents)}</td>
-                <td className="py-1.5 text-right tabular-nums">{formatCents(item.quantity * item.unitCents)}</td>
-              </tr>
-            ))}
-          </tbody>
-          <tfoot className="font-extrabold">
-            <tr><th scope="row" colSpan={3} className="pt-2 text-right">Subtotal (servidor)</th><td className="pt-2 text-right tabular-nums">{formatCents(quote.subtotalCents)}</td></tr>
-            {quote.discountCents > 0 && <tr><th scope="row" colSpan={3} className="text-right">Descuento</th><td className="text-right tabular-nums">−{formatCents(quote.discountCents)}</td></tr>}
-            <tr><th scope="row" colSpan={3} className="text-right">Total (servidor)</th><td id={`${prefix}-total`} className="text-right tabular-nums">{formatCents(quote.totalCents)}</td></tr>
-          </tfoot>
-        </table>
-      </div>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
-        <dt className="font-bold text-[var(--muted-strong)]">Plazo</dt><dd className="font-semibold">{quote.deliveryDays} días</dd>
-        <dt className="font-bold text-[var(--muted-strong)]">Revisiones</dt><dd className="font-semibold">{quote.revisionsIncluded}</dd>
-        <dt className="font-bold text-[var(--muted-strong)]">Enviado</dt><dd className="font-semibold">{formatDateTime(quote.sentAt)}</dd>
-        <dt className="font-bold text-[var(--muted-strong)]">Aceptado</dt><dd className="font-semibold">{formatDateTime(quote.acceptedAt)}</dd>
-      </dl>
-      <p className="whitespace-pre-wrap text-sm font-semibold"><span className="font-extrabold">Alcance:</span> {quote.scope}</p>
-      {quote.clientResponse && <p className="whitespace-pre-wrap text-sm font-semibold"><span className="font-extrabold">Respuesta del cliente:</span> {quote.clientResponse}</p>}
-      {quote.acceptanceEvidence && (
-        <p className="whitespace-pre-wrap text-sm font-semibold">
-          <span className="font-extrabold">Evidencia de aceptación:</span> {quote.acceptanceEvidence}
-          {isHttpLink(quote.acceptanceEvidenceUrl) && <> · <a href={quote.acceptanceEvidenceUrl} target="_blank" rel="noopener noreferrer nofollow" className="underline">ver enlace</a></>}
-        </p>
-      )}
+      <Disclosure id={`${prefix}-detalles`} summary="Ver detalles: líneas, alcance e historial">
+        <div className="overflow-x-auto">
+          <table id={`${prefix}-lineas`} className="w-full min-w-[28rem] text-left text-sm">
+            <caption className="sr-only">Líneas del presupuesto {quote.number}</caption>
+            <thead className="text-xs uppercase tracking-[0.08em] text-[var(--muted-strong)]">
+              <tr><th scope="col" className="py-1.5 pr-3">Descripción</th><th scope="col" className="py-1.5 pr-3 text-right">Cantidad</th><th scope="col" className="py-1.5 pr-3 text-right">Precio</th><th scope="col" className="py-1.5 text-right">Importe</th></tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--line)] font-semibold">
+              {quote.items.map((item, index) => (
+                <tr key={index}>
+                  <td className="py-1.5 pr-3">{item.description}</td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{item.quantity}</td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{formatCents(item.unitCents)}</td>
+                  <td className="py-1.5 text-right tabular-nums">{formatCents(item.quantity * item.unitCents)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot className="font-extrabold">
+              <tr><th scope="row" colSpan={3} className="pt-2 text-right">Subtotal (servidor)</th><td className="pt-2 text-right tabular-nums">{formatCents(quote.subtotalCents)}</td></tr>
+              {quote.discountCents > 0 && <tr><th scope="row" colSpan={3} className="text-right">Descuento</th><td className="text-right tabular-nums">−{formatCents(quote.discountCents)}</td></tr>}
+              <tr><th scope="row" colSpan={3} className="text-right">Total (servidor)</th><td id={`${prefix}-total`} className="text-right tabular-nums">{formatCents(quote.totalCents)}</td></tr>
+            </tfoot>
+          </table>
+        </div>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+          <dt className="font-bold text-[var(--muted-strong)]">Plazo</dt><dd className="font-semibold">{quote.deliveryDays} días</dd>
+          <dt className="font-bold text-[var(--muted-strong)]">Revisiones</dt><dd className="font-semibold">{quote.revisionsIncluded}</dd>
+          <dt className="font-bold text-[var(--muted-strong)]">Enviado</dt><dd className="font-semibold">{formatDateTime(quote.sentAt)}</dd>
+          <dt className="font-bold text-[var(--muted-strong)]">Aceptado</dt><dd className="font-semibold">{formatDateTime(quote.acceptedAt)}</dd>
+          <dt className="font-bold text-[var(--muted-strong)]">Oportunidad</dt><dd className="font-semibold">{opportunity?.clientAlias ?? "—"}</dd>
+          <dt className="font-bold text-[var(--muted-strong)]">Actualizado</dt><dd className="font-semibold">{formatDateTime(quote.updatedAt)}</dd>
+        </dl>
+        <p className="whitespace-pre-wrap text-sm font-semibold"><span className="font-extrabold">Alcance:</span> {quote.scope}</p>
+        {quote.clientResponse && <p className="whitespace-pre-wrap text-sm font-semibold"><span className="font-extrabold">Respuesta del cliente:</span> {quote.clientResponse}</p>}
+        {quote.acceptanceEvidence && (
+          <p className="whitespace-pre-wrap text-sm font-semibold">
+            <span className="font-extrabold">Evidencia de aceptación:</span> {quote.acceptanceEvidence}
+            {isHttpLink(quote.acceptanceEvidenceUrl) && <> · <a href={quote.acceptanceEvidenceUrl} target="_blank" rel="noopener noreferrer nofollow" className="underline">ver enlace</a></>}
+          </p>
+        )}
+      </Disclosure>
 
       {canEdit && (
         <div className="space-y-3 border-t border-[var(--line)] pt-3">
@@ -243,8 +263,8 @@ export function QuotesSection({ workspace, quotes, opportunities, thresholdCents
     <Section id="presupuestos" title="Presupuestos" description={`Los presupuestos cuyo total acumulado por trabajo llegue a ${formatCents(thresholdCents)} necesitan la aprobación de Gabriel antes de enviarse. Los totales los calcula el servidor.`}>
       <QuoteEditor workspace={workspace} opportunities={opportunities} quotes={quotes} thresholdCents={thresholdCents} />
 
-      <section id="aprobaciones" aria-labelledby="aprobaciones-titulo" className={cardClass}>
-        <h3 id="aprobaciones-titulo" className="text-lg font-extrabold text-[var(--ink)]">Aprobaciones pendientes de Gabriel</h3>
+      <section id="aprobaciones" aria-labelledby="aprobaciones-titulo" className={pending.length ? "rounded-[22px] border border-[var(--warning-border)] bg-[var(--warning-soft)] p-4 text-[var(--warning-text)] sm:p-5" : cardClass}>
+        <h3 id="aprobaciones-titulo" className={`text-lg font-extrabold ${pending.length ? "" : "text-[var(--ink)]"}`}>Aprobaciones pendientes de Gabriel ({pending.length})</h3>
         {pending.length === 0 ? (
           <p id="aprobaciones-vacio" className="mt-2 text-sm font-semibold text-[var(--muted-strong)]">No hay presupuestos esperando la aprobación de Gabriel.</p>
         ) : (

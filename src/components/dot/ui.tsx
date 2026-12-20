@@ -1,6 +1,6 @@
 // Piezas visuales del espacio /dot. Copian el sistema del panel (variables de global.css) sin depender de sus componentes.
 import type { ReactNode } from "react";
-import { CheckCircle2, CircleAlert, Inbox } from "lucide-react";
+import { CheckCircle2, ChevronRight, CircleAlert, Inbox } from "lucide-react";
 
 export const inputClass =
   "min-h-11 w-full rounded-2xl border border-[var(--line)] bg-[var(--surface)] px-4 text-sm font-bold text-[var(--ink)] outline-none transition placeholder:font-medium placeholder:text-[var(--muted)] focus:border-[var(--line-strong)] focus:ring-3 focus:ring-[#c9f568]/35 disabled:opacity-60";
@@ -115,3 +115,19 @@ export function Select({ id, value, onChange, options, disabled }: {
 
 export const optionsFrom = <K extends string>(labels: Record<K, string>, keys?: K[]) =>
   (keys ?? (Object.keys(labels) as K[])).map((value) => ({ value, label: labels[value] }));
+
+/**
+ * Contenido secundario plegado en un <details> nativo: cerrado por defecto, sigue en el DOM (lectores y agentes de
+ * navegador lo leen) y se abre con teclado. Nunca se usa para formularios ni acciones principales.
+ */
+export function Disclosure({ id, summary, summaryId, children }: { id: string; summary: ReactNode; summaryId?: string; children: ReactNode }) {
+  return (
+    <details id={id} className="group rounded-2xl border border-[var(--line)] bg-[var(--surface-soft)] px-3 py-2">
+      <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-xl text-sm font-extrabold text-[var(--ink)] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#c9f568] [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden className="size-4 shrink-0 transition group-open:rotate-90" />
+        <span id={summaryId}>{summary}</span>
+      </summary>
+      <div className="mt-2 space-y-3 pb-1">{children}</div>
+    </details>
+  );
+}
