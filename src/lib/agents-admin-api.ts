@@ -168,6 +168,10 @@ export const updateSettings = (body: {
 export const setOpportunityParent = (body: { id: string; expectedVersion: number; parentOpportunityId: string | null }) =>
   request<{ opportunity: Opportunity }>("opportunities", send("PATCH", body)).then((r) => r.opportunity);
 
+/** Permanently deletes an opportunity without quotes, orders or extensions (409 has_quotes / has_extensions otherwise). */
+export const deleteOpportunity = (body: { id: string; expectedVersion: number }) =>
+  request<{ deleted: string }>("opportunities", send("DELETE", body)).then((r) => r.deleted);
+
 export const createInstruction = (agentId: string, body: string) =>
   request<{ instruction: AgentInstruction }>("instructions", send("POST", { id: window.crypto.randomUUID(), agentId, body })).then((r) => r.instruction);
 

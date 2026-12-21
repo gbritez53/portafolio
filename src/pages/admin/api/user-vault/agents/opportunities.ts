@@ -6,6 +6,7 @@ import { databaseFailure, failCode, isUuid, isVersion, nowIso, versionConflict }
 import { activityStatement } from "@/lib/server/agents/activity";
 import { enumParam, ownerNotFound, requireOwner, scopeFromUrl } from "@/lib/server/agents/owner";
 import { loadLinkCandidates, loadOpportunities, PARENT_LINK_GUARD } from "@/lib/server/agents/queries";
+import { deleteOpportunity } from "@/lib/server/agents/opportunity-delete";
 import { OPPORTUNITY_STATUS_LABELS, OPPORTUNITY_STATUSES } from "@/types/agents";
 
 export const prerender = false;
@@ -73,6 +74,22 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
     if (results[0].rowsAffected !== 1) return versionConflict();
     const [opportunity] = await loadOpportunities({ agentId }, { id: current.id });
     return ok({ opportunity });
+  } catch (error) {
+    return databaseFailure(error);
+  }
+};
+
+/** Solo el propietario: elimina definitivamente una oportunidad de cualquier agente, con las mismas protecciones que Vera. */
+export const DELETE: APIRoute = async ({ locals, request }) => {
+  const owner = requireOwner(locals);
+  if (!owner.ok) return owner.response;
+  const body = await readBody(request);
+  if (!body || !isUuid(body.id)) return fail("Indica la oportunidad.", 400);
+  if (!isVersion(body.expectedVersion)) return fail("Falta expectedVersion (la versión que estás viendo).", 400);
+  try {
+    const [current] = await loadOpportunities({ allAgents: true }, { id: body.id });
+    if (!current) return ownerNotFound("La oportunidad");
+    return (await deleteOpportunity(current, body.expectedVersion, { actor: "owner", actorId: owner.userId })) ?? ok({ deleted: current.id });
   } catch (error) {
     return databaseFailure(error);
   }

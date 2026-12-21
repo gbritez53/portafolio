@@ -107,7 +107,7 @@ export function DotWorkspaceView({ session, environment }: { session: DotSession
             <p id="dot-actualizado" className="text-xs font-bold text-[var(--muted-strong)]">Datos cargados del servidor: {formatDateTime(workspace.loadedAt)}</p>
             <PrioritiesStrip quotes={data.quotes} orders={data.orders} interventions={data.interventions} />
             <MissionSection me={data.me} />
-            <OpportunitiesSection workspace={workspace} opportunities={data.opportunities} />
+            <OpportunitiesSection workspace={workspace} opportunities={data.opportunities} quotes={data.quotes} />
             <QuotesSection workspace={workspace} quotes={data.quotes} opportunities={data.opportunities} thresholdCents={data.me.mission.approvalThresholdCents} />
             <OrdersSection workspace={workspace} orders={data.orders} quotes={data.quotes} />
             <InterventionsSection workspace={workspace} interventions={data.interventions} opportunities={data.opportunities} quotes={data.quotes} orders={data.orders} />

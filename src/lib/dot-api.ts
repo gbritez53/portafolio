@@ -114,6 +114,9 @@ export const createOpportunity = (input: OpportunityFields & { id: string }) =>
   request<{ opportunity: Opportunity }>("/opportunities", { method: "POST", body: input }).then((r) => r.opportunity);
 export const updateOpportunity = (input: Partial<OpportunityFields> & { id: string; expectedVersion: number }) =>
   request<{ opportunity: Opportunity }>("/opportunities", { method: "PATCH", body: input }).then((r) => r.opportunity);
+/** Permanently deletes one of your opportunities without quotes or extensions; otherwise mark it «Descartada». */
+export const deleteOpportunity = (input: { id: string; expectedVersion: number }) =>
+  request<{ deleted: string }>("/opportunities", { method: "DELETE", body: input }).then((r) => r.deleted);
 
 // Presupuestos
 

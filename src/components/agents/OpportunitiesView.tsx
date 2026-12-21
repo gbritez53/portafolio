@@ -2,11 +2,11 @@ import { useMemo, useState } from "react";
 import { CalendarClock, ChevronDown, Link2, Search, Target } from "lucide-react";
 import { ListFilter, ListTools } from "@/components/agents/ListTools";
 import type { AgentsViewProps } from "@/components/agents/AgentsPage";
-import { ActivityFeed, Disclosure } from "@/components/agents/compact";
+import { ActivityFeed, ConfirmDelete, Disclosure } from "@/components/agents/compact";
 import { Badge, Details, EmptyState, ExternalUrl, InlineError, opportunityTone, Panel, ResourceView, smallButtonClass, TextBlock } from "@/components/agents/ui";
 import { labelClass, Select } from "@/components/finances/FinanceDialog";
 import { useAgentsResource } from "@/hooks/useAgentsAdmin";
-import { listActivity, listOpportunities, setOpportunityParent } from "@/lib/agents-admin-api";
+import { deleteOpportunity, listActivity, listOpportunities, setOpportunityParent } from "@/lib/agents-admin-api";
 import { engagementLabel } from "@/lib/agents/engagements";
 import { formatCents, formatDateTime, formatDay } from "@/lib/agents-admin/format";
 import { countBy, filterOpportunities } from "@/lib/agents-admin/filters";
@@ -111,6 +111,7 @@ export function OpportunityRow({ item, opportunities, admin, agentNames, showToa
           {item.description && <TextBlock title="Descripción" text={item.description} />}
           {item.notes && <TextBlock title="Notas" text={item.notes} />}
           <ExtensionLinkControl key={`${item.id}:${item.version}`} item={item} opportunities={opportunities} admin={admin} showToast={showToast} />
+          <DeleteOpportunityControl item={item} opportunities={opportunities} admin={admin} showToast={showToast} />
           <Disclosure summary="Historial de acciones" meta={history.data ? history.data.length : undefined}>
             <ResourceView resource={history} isEmpty={(list) => list.length === 0} empty={<p className="text-sm text-[var(--muted-strong)]">Sin acciones registradas.</p>}>
               {(list) => <ActivityFeed entries={list} agentNames={agentNames} grouped={false} />}
@@ -185,5 +186,36 @@ export function ExtensionLinkControl({ item, opportunities, admin, showToast }: 
       )}
       <InlineError message={error} />
     </section>
+  );
+}
+
+/**
+ * Permanent deletion of an opportunity that is not interesting. The server refuses it when there are quotes, orders or
+ * extensions (they keep the job's history): those can only be discarded.
+ */
+export function DeleteOpportunityControl({ item, opportunities, admin, showToast }: Omit<RowProps, "agentNames">) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  if (item.status === "converted") return null;
+  const hasExtensions = opportunities.some((candidate) => candidate.parentOpportunityId === item.id);
+
+  const remove = async () => {
+    setPending(true);
+    const result = await admin.run(() => deleteOpportunity({ id: item.id, expectedVersion: item.version }));
+    setPending(false);
+    if (result.ok) showToast(`Oportunidad «${item.clientAlias}» eliminada`);
+    else setError(result.error);
+  };
+
+  return (
+    <div className="space-y-2">
+      {hasExtensions
+        ? <p className="text-xs text-[var(--muted-strong)]">Tiene ampliaciones vinculadas: no se puede eliminar, solo descartar.</p>
+        : (
+          <ConfirmDelete id={`opportunity-delete-${item.id}`} label="Eliminar oportunidad" pending={pending} onConfirm={() => void remove()} buttonClass={smallButtonClass}
+            question={`¿Eliminar «${item.clientAlias}» definitivamente? No se puede deshacer; en Actividad quedará constancia.`} />
+        )}
+      <InlineError message={error} />
+    </div>
   );
 }

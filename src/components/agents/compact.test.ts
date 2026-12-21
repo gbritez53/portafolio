@@ -2,7 +2,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { ActivityFeed, Disclosure } from "@/components/agents/compact";
+import { ActivityFeed, ConfirmDelete, Disclosure } from "@/components/agents/compact";
 import { OverviewView } from "@/components/agents/OverviewView";
 import type { AgentActivity } from "@/types/agents";
 
@@ -47,5 +47,14 @@ describe("ActivityFeed", () => {
 
   it("keeps collapsible sections closed by default", () => {
     expect(html(Disclosure, { summary: "Ver más estadísticas", children: "x" })).not.toContain(" open");
+  });
+});
+
+describe("ConfirmDelete", () => {
+  it("starts as a single button with a stable id: the confirmation only appears after the first click", () => {
+    const markup = html(ConfirmDelete, { id: "x-eliminar", label: "Eliminar oportunidad", question: "¿Seguro?", pending: false, onConfirm: () => {}, buttonClass: "btn" });
+    expect(markup).toContain('id="x-eliminar"');
+    expect(text(markup)).toContain("Eliminar oportunidad");
+    expect(markup).not.toContain("x-eliminar-confirmar");
   });
 });

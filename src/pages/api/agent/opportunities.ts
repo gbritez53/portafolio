@@ -8,6 +8,7 @@ import {
 import { activityStatement } from "@/lib/server/agents/activity";
 import { engagementLabel, resolveParentLink } from "@/lib/agents/engagements";
 import { loadLinkCandidates, loadOpportunities, PARENT_LINK_GUARD } from "@/lib/server/agents/queries";
+import { deleteOpportunity } from "@/lib/server/agents/opportunity-delete";
 import { OPPORTUNITY_STATUS_LABELS, OPPORTUNITY_STATUSES, type Level, type Opportunity, type OpportunityOrigin, type OpportunityStatus } from "@/types/agents";
 
 export const prerender = false;
@@ -198,6 +199,25 @@ export const PATCH: APIRoute = async ({ locals, request }) => {
     if (results[0].rowsAffected !== 1) return versionConflict();
     const [opportunity] = await loadOpportunities({ agentId }, { id: current.id });
     return ok({ opportunity });
+  } catch (error) {
+    return databaseFailure(error);
+  }
+};
+
+/**
+ * Permanently deletes one of the agent's opportunities that she no longer wants. Only without quotes, orders or
+ * extensions (409 has_quotes / has_extensions: discard it instead); expectedVersion guards concurrent edits.
+ */
+export const DELETE: APIRoute = async ({ locals, request }) => {
+  const agentId = locals.agentId;
+  if (!agentId) return noAgent();
+  const body = await readBody(request);
+  if (!body || !isUuid(body.id)) return fail("Falta el identificador de la oportunidad.", 400);
+  if (!isVersion(body.expectedVersion)) return fail("Falta expectedVersion (la versión que estás viendo).", 400);
+  try {
+    const [current] = await loadOpportunities({ agentId }, { id: body.id });
+    if (!current) return notFound("La oportunidad");
+    return (await deleteOpportunity(current, body.expectedVersion, { actor: "agent" })) ?? ok({ deleted: current.id });
   } catch (error) {
     return databaseFailure(error);
   }

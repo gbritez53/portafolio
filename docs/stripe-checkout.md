@@ -395,6 +395,8 @@ Reglas del vínculo:
 - Vera puede marcar una oportunidad independiente como ampliación, al crearla o después (`parentOpportunityId` en `/api/agent/opportunities`). Solo tú puedes cambiar o quitar un vínculo (`PATCH /admin/api/user-vault/agents/opportunities`). Así, Vera no puede saltarse una aprobación separando una ampliación.
 - Cada vínculo deja una línea en **Actividad**, por ejemplo «Registrada como ampliación de Nova Market · Tienda online» o «Encargo independiente (ya no es ampliación de …)».
 
+**Eliminar oportunidades.** Tú (en **Agentes → Oportunidades**) y Vera (en /dot, solo las suyas) podéis borrar definitivamente una oportunidad que no interesa (`DELETE` en las mismas rutas, con `id` y `expectedVersion`). Solo se permite si no tiene presupuestos, pedidos ni ampliaciones; si los tiene, se responde 409 (`has_quotes` o `has_extensions`) y hay que marcarla como «Descartada». El borrado no se puede deshacer y deja una línea «Oportunidad eliminada» en **Actividad** con el cliente y el servicio. Como solo se borran oportunidades sin presupuestos, no cambia ningún límite de aprobación.
+
 **Datos históricos.** La columna `agent_opportunities.parent_opportunity_id` es nueva y aditiva. Todas las oportunidades existentes quedan como encargos independientes, igual que antes, y no se modifica ninguna fila. Los vínculos de trabajos antiguos se pueden añadir más adelante de forma explícita, tú o Vera.
 
 ### Preferencias comerciales

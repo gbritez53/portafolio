@@ -122,6 +122,7 @@ export const ACTIVITY_ACTION_LABELS: Record<string, string> = {
   "agent.access_reset": "Acceso restablecido",
   "opportunity.created": "Oportunidad registrada",
   "opportunity.updated": "Oportunidad actualizada",
+  "opportunity.deleted": "Oportunidad eliminada",
   "quote.created": "Presupuesto creado",
   "quote.updated": "Presupuesto modificado",
   "quote.approval_requested": "Aprobación solicitada",
@@ -475,7 +476,7 @@ export interface AgentMetrics {
 /** Lo que el agente puede y no puede hacer (visible en /dot y en la configuracion del panel). */
 export const AGENT_PERMISSIONS: { allowed: string[]; denied: string[] } = {
   allowed: [
-    "Registrar y actualizar sus oportunidades.",
+    "Registrar y actualizar sus oportunidades, y eliminar las que no interesan si no tienen presupuestos ni ampliaciones.",
     "Crear y modificar sus presupuestos.",
     "Solicitar la aprobación de Gabriel.",
     "Registrar contactos, respuestas de clientes y aceptaciones con evidencia.",

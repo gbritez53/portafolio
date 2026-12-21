@@ -2,7 +2,8 @@ import { useMemo, useState, type FormEvent } from "react";
 import { ExternalLink, Plus, Save } from "lucide-react";
 import { useDotForm } from "@/hooks/useDotForm";
 import type { DotWorkspace } from "@/hooks/useDotWorkspace";
-import { createOpportunity, updateOpportunity } from "@/lib/dot-api";
+import { createOpportunity, deleteOpportunity, updateOpportunity } from "@/lib/dot-api";
+import { ConfirmDelete } from "@/components/agents/compact";
 import { engagementLabel } from "@/lib/agents/engagements";
 import { formatCents, formatDateTime, formatDay, isHttpLink, parseEurosToCents } from "@/lib/dot/format";
 import {
@@ -10,7 +11,7 @@ import {
 } from "@/components/dot/ui";
 import {
   LEVEL_LABELS, OPPORTUNITY_ORIGIN_LABELS, OPPORTUNITY_STATUS_LABELS, OPPORTUNITY_STATUSES,
-  type Level, type Opportunity, type OpportunityOrigin, type OpportunityStatus,
+  type Level, type Opportunity, type OpportunityOrigin, type OpportunityStatus, type Quote,
 } from "@/types/agents";
 
 type EditableStatus = Exclude<OpportunityStatus, "converted">;
@@ -195,8 +196,35 @@ function UpdateOpportunityForm({ opportunity, workspace, opportunities }: { oppo
   );
 }
 
+/**
+ * Permanent deletion of an opportunity that is not interesting. Only without quotes or extensions: those keep the job's
+ * history and can only be marked «Descartada» (the server checks it again).
+ */
+function DeleteOpportunity({ opportunity, workspace, blocked }: { opportunity: Opportunity; workspace: DotWorkspace; blocked: string }) {
+  const [pending, setPending] = useState(false);
+  const prefix = `oportunidad-${opportunity.id}`;
+  if (opportunity.status === "converted") return null;
+  if (blocked) return <p id={`${prefix}-eliminar-bloqueado`} className="text-sm font-semibold text-[var(--muted-strong)]">{blocked}</p>;
+
+  async function remove() {
+    setPending(true);
+    const result = await workspace.run(() => deleteOpportunity({ id: opportunity.id, expectedVersion: opportunity.version }), `Oportunidad «${opportunity.clientAlias}» eliminada.`);
+    if (!result.ok) setPending(false);
+  }
+
+  return (
+    <ConfirmDelete id={`${prefix}-eliminar`} label="Eliminar oportunidad" pending={pending} onConfirm={() => void remove()} buttonClass={secondaryButtonClass}
+      question={`¿Eliminar «${opportunity.clientAlias}» definitivamente? No se puede deshacer.`} />
+  );
+}
+
 /** Oportunidades encontradas por Dot y solicitudes recibidas, con filtros visibles. */
-export function OpportunitiesSection({ workspace, opportunities }: { workspace: DotWorkspace; opportunities: Opportunity[] }) {
+export function OpportunitiesSection({ workspace, opportunities, quotes = [] }: { workspace: DotWorkspace; opportunities: Opportunity[]; quotes?: Quote[] }) {
+  const quoted = useMemo(() => new Set(quotes.map((quote) => quote.opportunityId)), [quotes]);
+  const deleteBlocked = (opportunity: Opportunity) =>
+    quoted.has(opportunity.id) ? "Tiene presupuestos: no se puede eliminar, márcala como «Descartada»."
+      : opportunities.some((item) => item.parentOpportunityId === opportunity.id) ? "Tiene ampliaciones: no se puede eliminar, márcala como «Descartada»."
+        : "";
   const [statusFilter, setStatusFilter] = useState("");
   const [originFilter, setOriginFilter] = useState("");
   const visible = useMemo(
@@ -258,6 +286,7 @@ export function OpportunitiesSection({ workspace, opportunities }: { workspace: 
                   )}
                 </Disclosure>
                 <UpdateOpportunityForm opportunity={opportunity} workspace={workspace} opportunities={opportunities} />
+                <DeleteOpportunity opportunity={opportunity} workspace={workspace} blocked={deleteBlocked(opportunity)} />
               </article>
             </li>
           ))}

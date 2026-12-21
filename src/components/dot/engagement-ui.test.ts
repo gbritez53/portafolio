@@ -83,6 +83,22 @@ describe("opportunities: extensions", () => {
   });
 });
 
+describe("opportunities: delete", () => {
+  it("offers «Eliminar oportunidad» only without quotes or extensions; the others explain why", () => {
+    const openRoot = { ...root, status: "negotiating" as const };
+    const loose = opportunity({ id: "op-loose", clientAlias: "Luz Norte", service: "Logo", status: "detected" });
+    const converted = opportunity({ id: "op-done", status: "converted" });
+    const markup = html(OpportunitiesSection, { workspace, opportunities: [openRoot, extension, loose, converted], quotes: [{ opportunityId: "op-ext" } as Quote] });
+    const article = (id: string) => text(markup.match(new RegExp(`<article id="oportunidad-${id}"[\\s\\S]*?</article>`))?.[0] ?? "");
+    expect(markup).toContain('id="oportunidad-op-loose-eliminar"');
+    expect(article("op-loose")).toContain("Eliminar oportunidad");
+    expect(article("op-root")).toContain("Tiene ampliaciones: no se puede eliminar, márcala como «Descartada».");
+    expect(article("op-ext")).toContain("Tiene presupuestos: no se puede eliminar, márcala como «Descartada».");
+    expect(article("op-done")).not.toContain("Eliminar");
+    expect(markup).not.toContain('id="oportunidad-op-root-eliminar"');
+  });
+});
+
 describe("quote editor: approval preview per engagement", () => {
   const quote = (overrides: Partial<Quote>): Quote => ({
     id: "q-root", agentId: "a1", opportunityId: "op-root", number: "PRE-0001", clientName: "Nova Market", subtotalCents: 8900, totalCents: 8900,

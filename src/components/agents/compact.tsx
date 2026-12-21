@@ -1,7 +1,7 @@
 // Compact building blocks of the simplified Agents panels: collapsible sections (closed by default), a search field
 // and the one-line activity feed. Same visual language as ui.tsx (global.css variables, light and dark).
 import { useId, useState, type ReactNode } from "react";
-import { Banknote, ChevronDown, CircleCheck, FileText, Link2, Package, PenLine, Search, Settings2, Target, UserRound, type LucideIcon } from "lucide-react";
+import { Banknote, ChevronDown, CircleCheck, FileText, Link2, Package, PenLine, Search, Settings2, Target, Trash2, UserRound, type LucideIcon } from "lucide-react";
 import { Badge, EvidenceLink, type Tone } from "@/components/agents/ui";
 import { formatDateTime, formatLongDay, formatTime } from "@/lib/agents-admin/format";
 import { activityEntityLabel, activitySourceLabel, groupActivityByDay } from "@/lib/agents-admin/filters";
@@ -130,5 +130,34 @@ function ActivityRowItem({ entry, agentNames, showDay }: { entry: AgentActivity;
         </div>
       )}
     </li>
+  );
+}
+
+/**
+ * Two-step delete: the first click only asks inline (never a browser dialog, which would block the agent's browser).
+ * Ids: `${id}`, `${id}-confirmar`, `${id}-cancelar`. `buttonClass` follows the host panel's button style.
+ */
+export function ConfirmDelete({ id, label, question, pending, onConfirm, buttonClass }: {
+  id: string; label: string; question: string; pending: boolean; onConfirm: () => void; buttonClass: string;
+}) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return (
+      <button id={id} type="button" onClick={() => setAsking(true)} className={`${buttonClass} text-[var(--danger-text)]`}>
+        <Trash2 aria-hidden="true" className="size-4" /> {label}
+      </button>
+    );
+  }
+  return (
+    <div role="group" aria-labelledby={`${id}-pregunta`} className="flex flex-col gap-2 rounded-2xl border border-[var(--danger-border-soft)] bg-[var(--danger-soft)] p-3 sm:flex-row sm:items-center">
+      <p id={`${id}-pregunta`} className="flex-1 text-sm font-bold text-[var(--danger-text)]">{question}</p>
+      <div className="flex flex-wrap gap-2">
+        <button id={`${id}-confirmar`} type="button" disabled={pending} onClick={onConfirm}
+          className="inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full bg-[var(--danger)] px-3.5 text-sm font-extrabold text-white transition hover:bg-[var(--danger-hover)] disabled:opacity-60">
+          <Trash2 aria-hidden="true" className="size-4" /> {pending ? "Eliminando…" : "Sí, eliminar"}
+        </button>
+        <button id={`${id}-cancelar`} type="button" disabled={pending} onClick={() => setAsking(false)} className={buttonClass}>Cancelar</button>
+      </div>
+    </div>
   );
 }
